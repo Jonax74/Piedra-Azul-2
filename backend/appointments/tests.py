@@ -290,8 +290,11 @@ class CitaPacienteScopeTests(TestCase):
 
 				response = CitaDetailView.as_view()(request, pk=cita.pk)
 
-				self.assertEqual(response.status_code, 400)
-				self.assertIn("estado", response.data)
+				self.assertEqual(response.status_code, 403)
+				self.assertEqual(
+					response.data["detail"],
+					"No tiene permisos para realizar esta acción",
+				)
 				cita.refresh_from_db()
 				self.assertEqual(cita.estado, "PROGRAMADA")
 

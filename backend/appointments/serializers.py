@@ -3,6 +3,7 @@ from datetime import timedelta
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils import timezone
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
 
 from appointments.models import ESTADOS_OCUPADOS, Cita, ConfiguracionSistema
 from appointments.services import validar_cita_programable
@@ -168,13 +169,8 @@ class CitaSerializer(serializers.ModelSerializer):
             and estado != self.instance.estado
             and estado in {"ATENDIDA", "NO_ASISTIDA"}
         ):
-            raise serializers.ValidationError(
-                {
-                    "estado": (
-                        "Solo el personal puede marcar una cita como "
-                        "atendida o no asistida."
-                    ),
-                },
+            raise PermissionDenied(
+                "No tiene permisos para realizar esta acción",
             )
 
         if "motivo_cancelacion" in attrs and not es_cancelacion:
