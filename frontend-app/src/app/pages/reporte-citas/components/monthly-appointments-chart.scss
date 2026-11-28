@@ -1,0 +1,65 @@
+.chart-card {
+  padding: 24px;
+}
+
+.chart-card .section-header {
+  margin-bottom: 12px;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px 18px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.chart-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #557174;
+  font-size: .73rem;
+}
+
+.legend-swatch {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 10px;
+  border-radius: 2px;
+}
+
+.chart-scroll {
+  overflow-x: auto;
+  border-top: 1px solid #e3edec;
+  border-bottom: 1px solid #e3edec;
+}
+
+.chart-scroll svg {
+  display: block;
+  max-width: none;
+}
+
+.chart-grid-line {
+  stroke: #e3edec;
+  stroke-width: 1;
+}
+
+.chart-axis-label {
+  fill: #718a8a;
+  font-family: 'Manrope', sans-serif;
+  font-size: 11px;
+}
+
+.chart-note {
+  margin: 11px 0 0;
+  color: #809596;
+  font-size: .72rem;
+}
+
+@media (max-width: 560px) {
+  .chart-card {
+    padding: 18px;
+  }
+}

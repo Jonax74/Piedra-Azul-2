@@ -1,0 +1,61 @@
+.report-page {
+  display: grid;
+  gap: 20px;
+}
+
+.report-page .page-heading {
+  margin-bottom: 0;
+}
+
+.report-results {
+  min-height: 270px;
+  padding: 25px;
+}
+
+.report-results .section-header {
+  margin-bottom: 16px;
+}
+
+.report-message {
+  margin: 20px 0;
+  color: #718a8a;
+  font-size: .84rem;
+  text-align: center;
+}
+
+.report-error {
+  color: #a63e40;
+}
+
+.report-page > .report-error {
+  margin: -8px 0 0;
+  font-size: .78rem;
+}
+
+.report-total {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 20px;
+  text-align: center;
+}
+
+.report-total > strong {
+  color: var(--teal);
+  font-family: var(--display-font);
+  font-size: clamp(2.5rem, 8vw, 4rem);
+  font-weight: 500;
+  line-height: 1;
+}
+
+.report-total p {
+  margin: 0;
+  color: var(--ink);
+  font-size: .9rem;
+  font-weight: 700;
+}
+
+.report-total small {
+  color: #809596;
+  font-size: .75rem;
+}

@@ -1,0 +1,30 @@
+<section class="report-filters surface" aria-label="Filtros del reporte">
+  <label class="report-filter">
+    Año
+    <input
+      type="number"
+      name="report-year"
+      aria-label="Año del reporte"
+      [ngModel]="selectedYear"
+      (ngModelChange)="yearChange.emit($event)"
+      min="1"
+      [max]="currentYear"
+      step="1"
+      inputmode="numeric"
+    >
+  </label>
+
+  @if (showProfessionalFilter) {
+    <label class="report-filter">
+      Médico o terapista
+      <app-searchable-select
+        inputId="report-professional"
+        ariaLabel="Filtrar por médico o terapista"
+        placeholder="Buscar profesional..."
+        [options]="professionalOptions"
+        [ngModel]="selectedProfessional"
+        (ngModelChange)="professionalChange.emit($event)"
+      />
+    </label>
+  }
+</section>

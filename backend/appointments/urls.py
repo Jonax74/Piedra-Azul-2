@@ -12,6 +12,7 @@ from appointments.views import (
     FranjasDisponiblesView,
     ConfiguracionSistemaView,
     HistorialPacienteView,
+    ReporteCitasPorMedicoView,
 )
 
 urlpatterns = [
@@ -29,6 +30,11 @@ urlpatterns = [
         "citas/agenda/paciente/",
         HistorialPacienteView.as_view(),
         name="cita-agenda-paciente",
+    ),
+    path(
+        "reportes/citas/por-medico/",
+        ReporteCitasPorMedicoView.as_view(),
+        name="reporte-citas-por-medico",
     ),
     path(
         "citas/agenda/fechas/",

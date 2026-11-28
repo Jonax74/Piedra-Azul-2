@@ -62,4 +62,28 @@ describe('Layout', () => {
     const element = fixture.nativeElement as HTMLElement;
     expect(element.querySelector('a[href="/disponibilidad"]')).toBeNull();
   });
+
+  it('shows the appointments report to doctors and schedulers only', () => {
+    roles = ['MEDICO'];
+    fixture.destroy();
+    fixture = TestBed.createComponent(Layout);
+    fixture.detectChanges();
+
+    let element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('a[href="/reporte-citas"]')).not.toBeNull();
+
+    roles = ['AGENDADOR'];
+    fixture.destroy();
+    fixture = TestBed.createComponent(Layout);
+    fixture.detectChanges();
+    element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('a[href="/reporte-citas"]')).not.toBeNull();
+
+    roles = ['PACIENTE'];
+    fixture.destroy();
+    fixture = TestBed.createComponent(Layout);
+    fixture.detectChanges();
+    element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('a[href="/reporte-citas"]')).toBeNull();
+  });
 });
