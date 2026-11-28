@@ -76,6 +76,63 @@
   background: #fff0ef;
 }
 
+.staff-actions {
+  position: relative;
+  z-index: 5;
+}
+
+.staff-menu-trigger {
+  color: var(--teal);
+}
+
+.staff-menu-trigger:hover:not(:disabled) {
+  border-color: #b9d8d2;
+  background: #e5f3f0;
+}
+
+.staff-action-menu {
+  position: absolute;
+  z-index: 10;
+  right: 0;
+  bottom: calc(100% + 6px);
+  display: grid;
+  width: 184px;
+  gap: 2px;
+  padding: 5px;
+  border: 1px solid #d7e3df;
+  border-radius: 7px;
+  background: #fff;
+  box-shadow: 0 10px 24px rgb(25 59 54 / 16%);
+}
+
+.staff-action-menu button {
+  min-height: 36px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink);
+  font-size: .76rem;
+  text-align: left;
+}
+
+.staff-action-menu button:hover,
+.staff-action-menu button:focus-visible {
+  outline: 0;
+  background: #e8f5f3;
+  color: var(--teal);
+}
+
+.staff-action-menu .staff-cancel-action {
+  color: #b34e50;
+}
+
+.staff-action-menu .staff-cancel-action:hover,
+.staff-action-menu .staff-cancel-action:focus-visible {
+  background: #fff0ef;
+  color: #963f41;
+}
+
 .action-backdrop {
   position: fixed;
   z-index: 1080;
