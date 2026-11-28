@@ -383,6 +383,54 @@ describe('Agenda', () => {
     expect(component.appointments()).toEqual([]);
   });
 
+  it('moves an attended appointment from Agenda into Historial', async () => {
+    roles = ['AGENDADOR'];
+    const appointment: Cita = {
+      id: 18,
+      paciente: 5,
+      medico: 3,
+      fecha_hora: '2099-01-05T10:00:00-05:00',
+      estado: 'PROGRAMADA',
+    };
+    const attendedAppointment: Cita = {
+      ...appointment,
+      estado: 'ATENDIDA',
+    };
+    getAgenda
+      .mockReturnValueOnce(of({ cantidad: 1, resultados: [appointment] }))
+      .mockReturnValueOnce(of({ cantidad: 1, resultados: [attendedAppointment] }));
+
+    fixture.destroy();
+    fixture = TestBed.createComponent(Agenda);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(component.seccion()).toBe('agenda');
+    expect(component.appointments()).toEqual([appointment]);
+    expect(fixture.nativeElement.querySelector('.appointment-row .status-pill').textContent.trim())
+      .toBe('PROGRAMADA');
+
+    component.updateAppointment(attendedAppointment);
+    fixture.detectChanges();
+
+    expect(component.appointments()).toEqual([]);
+    expect(fixture.nativeElement.querySelector('.appointment-row')).toBeNull();
+
+    const historyTab = fixture.nativeElement.querySelector(
+      'nav[aria-label="Sección de citas"] button:nth-child(2)',
+    ) as HTMLButtonElement;
+    historyTab.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(component.seccion()).toBe('historial');
+    expect(component.appointments()).toEqual([attendedAppointment]);
+    expect(fixture.nativeElement.querySelector('.appointment-row .status-pill').textContent.trim())
+      .toBe('ATENDIDA');
+    expect(getAgenda).toHaveBeenLastCalledWith(undefined, undefined, 'historial');
+  });
+
   it('filters scheduler calendar by selected professional and shows CSV export only with both filters', () => {
     roles = ['AGENDADOR'];
     getMedicos.mockReturnValue(of([{ persona: 12, estado: 'ACTIVO' }]));

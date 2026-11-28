@@ -3,6 +3,7 @@ from datetime import timedelta
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils import timezone
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
 
 from appointments.models import ESTADOS_OCUPADOS, Cita, ConfiguracionSistema
 from appointments.services import validar_cita_programable
@@ -160,6 +161,17 @@ class CitaSerializer(serializers.ModelSerializer):
             "PACIENTE" in roles
             and not roles.intersection(roles_ampliados)
         )
+
+        if (
+            es_paciente
+            and self.instance is not None
+            and "estado" in attrs
+            and estado != self.instance.estado
+            and estado in {"ATENDIDA", "NO_ASISTIDA"}
+        ):
+            raise PermissionDenied(
+                "No tiene permisos para realizar esta acción",
+            )
 
         if "motivo_cancelacion" in attrs and not es_cancelacion:
             raise serializers.ValidationError(

@@ -204,4 +204,145 @@ describe('AppointmentActions', () => {
       },
     ]);
   });
+
+  it('offers the valid staff actions for each active appointment state', () => {
+    authRoles.mockReturnValue(['AGENDADOR']);
+    const cases: Array<{ estado: Cita['estado']; acciones: string[] }> = [
+      {
+        estado: 'PROGRAMADA',
+        acciones: ['Confirmar', 'Reagendar', 'Atendida', 'No asistida', 'Cancelar'],
+      },
+      {
+        estado: 'CONFIRMADA',
+        acciones: ['Reagendar', 'Atendida', 'No asistida', 'Cancelar'],
+      },
+      {
+        estado: 'REAGENDADA',
+        acciones: ['Confirmar', 'Reagendar', 'Atendida', 'No asistida', 'Cancelar'],
+      },
+    ];
+
+    for (const { estado, acciones } of cases) {
+      fixture.componentRef.setInput('cita', {
+        id: 12,
+        paciente: 5,
+        medico: 3,
+        fecha_hora: '2099-01-05T10:00:00-05:00',
+        estado,
+      } satisfies Cita);
+      fixture.detectChanges();
+
+      const trigger = fixture.nativeElement.querySelector(
+        '.staff-menu-trigger',
+      ) as HTMLButtonElement;
+      trigger.click();
+      fixture.detectChanges();
+
+      const renderedActions = Array.from(
+        fixture.nativeElement.querySelectorAll('[role="menuitem"]') as NodeListOf<HTMLButtonElement>,
+      ).map((button) => button.textContent.trim());
+      expect(renderedActions).toEqual(acciones);
+
+      trigger.click();
+      fixture.detectChanges();
+    }
+  });
+
+  it('does not render a staff menu for final appointment states', () => {
+    authRoles.mockReturnValue(['AGENDADOR']);
+
+    for (const estado of ['ATENDIDA', 'NO_ASISTIDA', 'CANCELADA'] as const) {
+      fixture.componentRef.setInput('cita', {
+        id: 12,
+        paciente: 5,
+        medico: 3,
+        fecha_hora: '2099-01-05T10:00:00-05:00',
+        estado,
+      } satisfies Cita);
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('.staff-menu-trigger')).toBeNull();
+      expect(fixture.nativeElement.querySelector('[role="menu"]')).toBeNull();
+    }
+  });
+
+  it('keeps the patient icon actions and does not render the staff menu', () => {
+    authRoles.mockReturnValue(['PACIENTE']);
+    fixture.componentRef.setInput('cita', {
+      id: 12,
+      paciente: 5,
+      medico: 3,
+      fecha_hora: '2099-01-05T10:00:00-05:00',
+      estado: 'PROGRAMADA',
+    } satisfies Cita);
+    fixture.detectChanges();
+
+    const buttons = fixture.nativeElement.querySelectorAll('.icon-action');
+    expect(
+      Array.from(buttons as NodeListOf<HTMLButtonElement>).map((button) =>
+        button.getAttribute('aria-label'),
+      ),
+    ).toEqual(['Confirmar cita', 'Reagendar cita', 'Cancelar cita']);
+    expect(fixture.nativeElement.querySelector('.staff-menu-trigger')).toBeNull();
+  });
+
+  it('only updates attended or no-show status after staff confirms the dialog', () => {
+    authRoles.mockReturnValue(['AGENDADOR']);
+
+    for (const [estado, actionLabel, title] of [
+      ['ATENDIDA', 'Atendida', 'Marcar cita como atendida'],
+      ['NO_ASISTIDA', 'No asistida', 'Marcar cita como no asistida'],
+    ] as const) {
+      fixture.componentRef.setInput('cita', {
+        id: 12,
+        paciente: 5,
+        medico: 3,
+        fecha_hora: '2099-01-05T10:00:00-05:00',
+        estado: 'PROGRAMADA',
+      } satisfies Cita);
+      fixture.detectChanges();
+
+      const trigger = fixture.nativeElement.querySelector(
+        '.staff-menu-trigger',
+      ) as HTMLButtonElement;
+      trigger.click();
+      fixture.detectChanges();
+      const action = Array.from(
+        fixture.nativeElement.querySelectorAll('[role="menuitem"]') as NodeListOf<HTMLButtonElement>,
+      ).find((button) => button.textContent.trim() === actionLabel);
+      expect(action).toBeDefined();
+      action?.click();
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('#status-title').textContent.trim())
+        .toBe(title);
+      expect(actualizarEstadoCita).not.toHaveBeenCalled();
+
+      const backButton = fixture.nativeElement.querySelector(
+        '.dialog-actions .secondary-button',
+      ) as HTMLButtonElement;
+      backButton.click();
+      fixture.detectChanges();
+      expect(actualizarEstadoCita).not.toHaveBeenCalled();
+
+      trigger.click();
+      fixture.detectChanges();
+      const confirmAction = Array.from(
+        fixture.nativeElement.querySelectorAll('[role="menuitem"]') as NodeListOf<HTMLButtonElement>,
+      ).find((button) => button.textContent.trim() === actionLabel);
+      confirmAction?.click();
+      fixture.detectChanges();
+      expect(actualizarEstadoCita).not.toHaveBeenCalled();
+
+      const continueButton = Array.from(
+        fixture.nativeElement.querySelectorAll('.dialog-actions .primary-button') as NodeListOf<HTMLButtonElement>,
+      ).find((button) => button.textContent.trim() === 'Sí, continuar');
+      expect(continueButton).toBeDefined();
+      continueButton?.click();
+      fixture.detectChanges();
+      expect(actualizarEstadoCita).toHaveBeenCalledOnce();
+      expect(actualizarEstadoCita).toHaveBeenCalledWith(12, { estado });
+      actualizarEstadoCita.mockClear();
+    }
+  });
 });

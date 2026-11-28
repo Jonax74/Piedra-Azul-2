@@ -1,12 +1,22 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectorRef, Component, EventEmitter, Input, Output, inject } from '@angular/core';
+import {
+  ChangeDetectorRef,
+  Component,
+  ElementRef,
+  EventEmitter,
+  HostListener,
+  Input,
+  Output,
+  inject,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { CitasService } from '../../../core/services/citas.service';
 import { ConfiguracionService } from '../../../core/services/configuracion.service';
 import { Auth } from '../../../core/services/auth';
 import { Cita } from '../../models/cita.model';
 
-type AppointmentStatus = 'CONFIRMADA' | 'CANCELADA';
+type AppointmentStatus = 'CONFIRMADA' | 'CANCELADA' | 'ATENDIDA' | 'NO_ASISTIDA';
+type StaffAction = AppointmentStatus | 'REAGENDADA';
 
 @Component({
   imports: [FormsModule],
@@ -19,11 +29,13 @@ export class AppointmentActions {
   private readonly configuracionService = inject(ConfiguracionService);
   private readonly auth = inject(Auth);
   private readonly changeDetector = inject(ChangeDetectorRef);
+  private readonly elementRef = inject(ElementRef<HTMLElement>);
 
   @Input({ required: true }) cita!: Cita;
   @Output() readonly citaActualizada = new EventEmitter<Cita>();
 
   pendingStatus: AppointmentStatus | null = null;
+  isActionMenuOpen = false;
   cancellationReason = '';
   cancellationBlocked = false;
   isRescheduleOpen = false;
@@ -44,6 +56,10 @@ export class AppointmentActions {
     return ['PROGRAMADA', 'CONFIRMADA', 'REAGENDADA'].includes(this.cita.estado);
   }
 
+  get isStaff(): boolean {
+    return this.auth.roles().some((role) => ['ADMIN', 'AGENDADOR', 'MEDICO'].includes(role));
+  }
+
   get requiresCancellationReason(): boolean {
     return this.pendingStatus === 'CANCELADA'
       && this.isPatient()
@@ -57,6 +73,44 @@ export class AppointmentActions {
     this.pendingStatus = status;
     this.cancellationReason = '';
     this.feedback = '';
+  }
+
+  toggleActionMenu(): void {
+    this.isActionMenuOpen = !this.isActionMenuOpen;
+  }
+
+  closeActionMenu(): void {
+    this.isActionMenuOpen = false;
+  }
+
+  performStaffAction(action: StaffAction): void {
+    this.closeActionMenu();
+    if (action === 'REAGENDADA') {
+      this.openReschedule();
+      return;
+    }
+
+    this.openStatusConfirmation(action);
+  }
+
+  @HostListener('document:click', ['$event'])
+  closeActionMenuOnOutsideClick(event: MouseEvent): void {
+    if (
+      this.isActionMenuOpen
+      && !event.composedPath().includes(this.elementRef.nativeElement)
+    ) {
+      this.closeActionMenu();
+    }
+  }
+
+  @HostListener('document:keydown.escape')
+  closeActionMenuOnEscape(): void {
+    if (!this.isActionMenuOpen) return;
+    this.closeActionMenu();
+    const trigger = this.elementRef.nativeElement.querySelector(
+      '.staff-menu-trigger',
+    ) as HTMLButtonElement | null;
+    trigger?.focus();
   }
 
   cancellationDeadlineLabel(): string {
