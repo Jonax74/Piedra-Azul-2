@@ -2,6 +2,8 @@ import csv
 from datetime import datetime, time
 from io import StringIO
 
+from django.db.models import Count
+from django.db.models.functions import TruncMonth
 from django.db.models.functions import TruncDate
 from django.http import HttpResponse
 from django.utils import timezone
@@ -30,6 +32,7 @@ from config.security.permissions import (
     IsAdminRole,
     IsAgendadorDoctorOrAdmin,
     IsAgendadorOrAdmin,
+    IsDoctorOrScheduler,
     IsDoctorRole,
 )
 from persons.models import Medico, Paciente
@@ -341,6 +344,161 @@ class HistorialPacienteView(APIView):
                     }
                     for cita in citas
                 ],
+            },
+        )
+
+
+class ReporteCitasPorMedicoView(APIView):
+    permission_classes = [IsDoctorOrScheduler]
+
+    def get(self, request):
+        anio_texto = request.query_params.get("anio")
+        try:
+            anio = int(anio_texto)
+        except (TypeError, ValueError):
+            return Response(
+                {"detail": "anio es obligatorio y debe ser un año válido."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        anio_actual = timezone.localdate().year
+        if anio < 1 or anio > anio_actual:
+            return Response(
+                {"detail": "Solo se permiten el año actual y años anteriores."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        roles = set(getattr(request.user, "roles", []))
+        profesionales = Medico.objects.select_related("persona").all()
+        medico_id = request.query_params.get("medico")
+
+        if "AGENDADOR" in roles:
+            if medico_id:
+                try:
+                    medico_id = int(medico_id)
+                except ValueError:
+                    return Response(
+                        {"detail": "medico debe ser un identificador numérico."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                profesionales = profesionales.filter(pk=medico_id)
+        else:
+            user_id = getattr(request.user, "user_id", None)
+            if not user_id:
+                return Response(
+                    {"detail": "Tu cuenta no está vinculada a un perfil médico."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+            profesionales = profesionales.filter(
+                persona__usuario__keycloak_user_id=user_id,
+            )
+
+        profesionales = list(
+            profesionales.order_by(
+                "persona__primer_nombre",
+                "persona__primer_apellido",
+                "persona_id",
+            ),
+        )
+        if "AGENDADOR" in roles and medico_id and not profesionales:
+            return Response(
+                {"detail": "No se encontró el profesional solicitado."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        if "AGENDADOR" not in roles and not profesionales:
+            return Response(
+                {"detail": "Tu cuenta no está vinculada a un perfil médico."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        profesional_ids = [profesional.pk for profesional in profesionales]
+        zona_horaria = timezone.get_current_timezone()
+        inicio = timezone.make_aware(datetime(anio, 1, 1), zona_horaria)
+        fin = timezone.make_aware(datetime(anio + 1, 1, 1), zona_horaria)
+
+        conteos = (
+            Cita.objects
+            .filter(
+                medico_id__in=profesional_ids,
+                fecha_hora__gte=inicio,
+                fecha_hora__lt=fin,
+            )
+            .annotate(
+                mes_local=TruncMonth("fecha_hora", tzinfo=zona_horaria),
+            )
+            .values("mes_local", "medico_id", "estado")
+            .annotate(cantidad=Count("pk"))
+            .order_by("mes_local", "medico_id", "estado")
+        )
+        conteos_por_grupo = {
+            (
+                conteo["mes_local"].month,
+                conteo["medico_id"],
+                conteo["estado"],
+            ): conteo["cantidad"]
+            for conteo in conteos
+        }
+
+        estados = [
+            {"codigo": codigo, "nombre": nombre}
+            for codigo, nombre in Cita.ESTADO_CHOICES
+        ]
+        resultados = []
+        for profesional in profesionales:
+            persona = profesional.persona
+            nombre = " ".join(
+                filter(
+                    None,
+                    [
+                        persona.primer_nombre,
+                        persona.segundo_nombre,
+                        persona.primer_apellido,
+                        persona.segundo_apellido,
+                    ],
+                ),
+            )
+            for mes in range(1, 13):
+                for estado, _ in Cita.ESTADO_CHOICES:
+                    resultados.append(
+                        {
+                            "anio": anio,
+                            "mes": mes,
+                            "medico_id": profesional.pk,
+                            "medico": nombre,
+                            "tipo_profesional": profesional.tipo_profesional,
+                            "estado": estado,
+                            "cantidad": conteos_por_grupo.get(
+                                (mes, profesional.pk, estado),
+                                0,
+                            ),
+                        },
+                    )
+
+        return Response(
+            {
+                "anio": anio,
+                "meses": list(range(1, 13)),
+                "estados": estados,
+                "profesionales": [
+                    {
+                        "medico_id": profesional.pk,
+                        "medico": " ".join(
+                            filter(
+                                None,
+                                [
+                                    profesional.persona.primer_nombre,
+                                    profesional.persona.segundo_nombre,
+                                    profesional.persona.primer_apellido,
+                                    profesional.persona.segundo_apellido,
+                                ],
+                            ),
+                        ),
+                        "tipo_profesional": profesional.tipo_profesional,
+                    }
+                    for profesional in profesionales
+                ],
+                "cantidad_total": sum(conteos_por_grupo.values()),
+                "resultados": resultados,
             },
         )
 

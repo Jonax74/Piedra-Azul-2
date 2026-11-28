@@ -27,6 +27,14 @@ class IsDoctorRole(BasePermission):
         return "MEDICO" in getattr(request.user, "roles", [])
 
 
+class IsDoctorOrScheduler(BasePermission):
+    message = "Solo médicos y agendadores pueden consultar este reporte."
+
+    def has_permission(self, request, view):
+        roles = getattr(request.user, "roles", [])
+        return bool({"MEDICO", "AGENDADOR"}.intersection(roles))
+
+
 class IsAdminRole(BasePermission):
     message = "Solo un administrador puede realizar esta operación."
 

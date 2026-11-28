@@ -6,6 +6,8 @@ from unittest.mock import patch
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.test import SimpleTestCase, TestCase
+from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 from appointments.models import Cita, ConfiguracionSistema
@@ -23,6 +25,7 @@ from appointments.views import (
 	FechasDisponiblesView,
 	FechasAgendaCitasView,
 	HistorialPacienteView,
+	ReporteCitasPorMedicoView,
 )
 from persons.models import (
 	Disponibilidad,
@@ -1636,3 +1639,258 @@ class ConfiguracionSistemaPermissionTests(TestCase):
 
 		self.assertEqual(response.status_code, 200)
 		self.assertEqual(self.configuracion.semanas_agendamiento, 12)
+
+
+class ReporteCitasPorMedicoTests(TestCase):
+	def setUp(self):
+		self.anio = timezone.localdate().year - 1
+		persona_paciente = Persona.objects.create(
+			primer_nombre="Paciente",
+			primer_apellido="Reporte",
+			genero="OTRO",
+			fecha_nacimiento=date(1990, 1, 1),
+			telefono="3000000000",
+			dni=70000001,
+		)
+		self.paciente = Paciente.objects.create(persona=persona_paciente)
+		self.usuario = Usuario.objects.create(
+			username="paciente.reporte",
+			keycloak_user_id="paciente-reporte",
+			persona=persona_paciente,
+		)
+		self.medico = self.crear_profesional(
+			"medico.reporte",
+			"medico-reporte",
+			"MEDICO",
+			90000001,
+		)
+		self.otro_medico = self.crear_profesional(
+			"terapista.reporte",
+			"terapista-reporte",
+			"TERAPISTA",
+			90000002,
+		)
+
+	def crear_profesional(self, username, user_id, tipo, dni):
+		persona = Persona.objects.create(
+			primer_nombre=username.split(".")[0].capitalize(),
+			primer_apellido="Reporte",
+			genero="OTRO",
+			fecha_nacimiento=date(1985, 1, 1),
+			telefono="3000000001",
+			dni=dni,
+		)
+		medico = Medico.objects.create(
+			persona=persona,
+			tipo_profesional=tipo,
+		)
+		Usuario.objects.create(
+			username=username,
+			keycloak_user_id=user_id,
+			persona=persona,
+		)
+		return medico
+
+	def crear_cita(self, medico, estado, mes=1, dia=None):
+		dia = dia or Cita.objects.count() + 1
+		return Cita.objects.create(
+			usuario=self.usuario,
+			paciente=self.paciente,
+			medico=medico,
+			fecha_hora=datetime(
+				self.anio,
+				mes,
+				dia,
+				15,
+				tzinfo=datetime_timezone.utc,
+			),
+			estado=estado,
+		)
+
+	def consultar_reporte(self, roles, user_id=None, params=None):
+		request = APIRequestFactory().get(
+			"/api/reportes/citas/por-medico/",
+			{"anio": self.anio} if params is None else params,
+		)
+		force_authenticate(
+			request,
+			user=SimpleNamespace(roles=roles, user_id=user_id),
+		)
+		return ReporteCitasPorMedicoView.as_view()(request)
+
+	def test_scheduler_report_counts_all_states_and_returns_zero_filled_months(self):
+		estados = [estado for estado, _ in Cita.ESTADO_CHOICES]
+		for dia, estado in enumerate(estados, start=1):
+			self.crear_cita(self.medico, estado, mes=1, dia=dia)
+		self.crear_cita(self.otro_medico, "ATENDIDA", mes=12, dia=20)
+
+		response = self.consultar_reporte(["AGENDADOR"])
+
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.data["anio"], self.anio)
+		self.assertEqual(response.data["meses"], list(range(1, 13)))
+		self.assertEqual(response.data["cantidad_total"], 7)
+		self.assertEqual(len(response.data["resultados"]), 2 * 12 * 6)
+		self.assertEqual(
+			{
+				resultado["estado"]: resultado["cantidad"]
+				for resultado in response.data["resultados"]
+				if resultado["medico_id"] == self.medico.pk
+				and resultado["mes"] == 1
+			},
+			{estado: 1 for estado in estados},
+		)
+		self.assertEqual(
+			{
+				resultado["cantidad"]
+				for resultado in response.data["resultados"]
+				if resultado["medico_id"] == self.medico.pk
+				and resultado["mes"] == 2
+			},
+			{0},
+		)
+
+	def test_scheduler_can_filter_report_by_professional(self):
+		self.crear_cita(self.medico, "PROGRAMADA")
+		self.crear_cita(self.otro_medico, "ATENDIDA", mes=2, dia=20)
+
+		response = self.consultar_reporte(
+			["AGENDADOR"],
+			params={
+				"anio": self.anio,
+				"medico": self.otro_medico.pk,
+			},
+		)
+
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.data["cantidad_total"], 1)
+		self.assertEqual(
+			[
+				profesional["medico_id"]
+				for profesional in response.data["profesionales"]
+			],
+			[self.otro_medico.pk],
+		)
+
+	def test_doctor_only_gets_own_report_even_when_other_id_is_requested(self):
+		self.crear_cita(self.medico, "PROGRAMADA")
+		self.crear_cita(self.otro_medico, "ATENDIDA", mes=2, dia=20)
+
+		response = self.consultar_reporte(
+			["MEDICO"],
+			user_id="medico-reporte",
+			params={
+				"anio": self.anio,
+				"medico": self.otro_medico.pk,
+			},
+		)
+
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.data["cantidad_total"], 1)
+		self.assertEqual(
+			[
+				profesional["medico_id"]
+				for profesional in response.data["profesionales"]
+			],
+			[self.medico.pk],
+		)
+
+	def test_report_uses_bogota_year_boundaries(self):
+		Cita.objects.create(
+			usuario=self.usuario,
+			paciente=self.paciente,
+			medico=self.medico,
+			fecha_hora=datetime(
+				self.anio + 1,
+				1,
+				1,
+				4,
+				59,
+				tzinfo=datetime_timezone.utc,
+			),
+			estado="ATENDIDA",
+		)
+		Cita.objects.create(
+			usuario=self.usuario,
+			paciente=self.paciente,
+			medico=self.medico,
+			fecha_hora=datetime(
+				self.anio + 1,
+				1,
+				1,
+				5,
+				0,
+				tzinfo=datetime_timezone.utc,
+			),
+			estado="CANCELADA",
+		)
+
+		response = self.consultar_reporte(
+			["AGENDADOR"],
+			params={"anio": self.anio},
+		)
+
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.data["cantidad_total"], 1)
+		self.assertEqual(
+			[
+				resultado["cantidad"]
+				for resultado in response.data["resultados"]
+				if resultado["medico_id"] == self.medico.pk
+				and resultado["mes"] == 12
+				and resultado["estado"] == "ATENDIDA"
+			],
+			[1],
+		)
+		self.assertEqual(
+			[
+				resultado["cantidad"]
+				for resultado in response.data["resultados"]
+				if resultado["medico_id"] == self.medico.pk
+				and resultado["mes"] == 1
+				and resultado["estado"] == "CANCELADA"
+			],
+			[0],
+		)
+
+	def test_report_rejects_missing_invalid_and_future_years(self):
+		for params in (
+			{},
+			{"anio": "abc"},
+			{"anio": timezone.localdate().year + 1},
+		):
+			with self.subTest(params=params):
+				response = self.consultar_reporte(["AGENDADOR"], params=params)
+				self.assertEqual(response.status_code, 400)
+
+	def test_scheduler_report_rejects_invalid_or_unknown_professional(self):
+		for medico_id, expected_status in (
+			("no-es-numero", 400),
+			(999999, 404),
+		):
+			with self.subTest(medico_id=medico_id):
+				response = self.consultar_reporte(
+					["AGENDADOR"],
+					params={"anio": self.anio, "medico": medico_id},
+				)
+				self.assertEqual(response.status_code, expected_status)
+
+	def test_doctor_without_linked_profile_gets_not_found(self):
+		response = self.consultar_reporte(
+			["MEDICO"],
+			user_id="medico-no-vinculado",
+		)
+
+		self.assertEqual(response.status_code, 404)
+		self.assertIn("vinculada a un perfil médico", response.data["detail"])
+
+	def test_other_roles_cannot_access_report(self):
+		response = self.consultar_reporte(["PACIENTE"])
+
+		self.assertEqual(response.status_code, 403)
+
+	def test_report_endpoint_is_registered(self):
+		self.assertEqual(
+			reverse("reporte-citas-por-medico"),
+			"/api/reportes/citas/por-medico/",
+		)
