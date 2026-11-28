@@ -9,4 +9,14 @@ describe('application routes', () => {
 
     expect(availabilityRoute?.data?.['roles']).toEqual(['ADMIN']);
   });
+
+  it('allows doctors and schedulers to access the appointments report', () => {
+    const layoutRoute = routes.find((route) => route.path === '');
+    const reportRoute = layoutRoute?.children?.find(
+      (route) => route.path === 'reporte-citas',
+    );
+
+    expect(reportRoute?.data?.['roles']).toEqual(['MEDICO', 'AGENDADOR']);
+    expect(reportRoute?.loadComponent).toBeDefined();
+  });
 });

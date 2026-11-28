@@ -1,0 +1,29 @@
+.report-filters {
+  display: flex;
+  align-items: end;
+  gap: 16px;
+  padding: 18px 22px;
+}
+
+.report-filter {
+  display: grid;
+  flex: 1;
+  gap: 8px;
+  color: #557174;
+  font-size: .73rem;
+  font-weight: 700;
+}
+
+.report-filter input {
+  max-width: 220px;
+}
+
+@media (max-width: 560px) {
+  .report-filters {
+    display: grid;
+  }
+
+  .report-filter input {
+    max-width: none;
+  }
+}
