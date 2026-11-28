@@ -12,20 +12,50 @@ describe('ReporteCitas', () => {
   let roles: string[];
   let getReport: ReturnType<typeof vi.fn>;
 
+  const states: ReporteCitasPorMedico['estados'] = [
+    { codigo: 'PROGRAMADA', nombre: 'Programada' },
+    { codigo: 'CONFIRMADA', nombre: 'Confirmada' },
+    { codigo: 'CANCELADA', nombre: 'Cancelada' },
+    { codigo: 'REAGENDADA', nombre: 'Reagendada' },
+    { codigo: 'ATENDIDA', nombre: 'Atendida' },
+    { codigo: 'NO_ASISTIDA', nombre: 'No asistida' },
+  ];
+
   const buildReport = (
     anio: number,
     cantidadTotal = 3,
-  ): ReporteCitasPorMedico => ({
-    anio,
-    meses: Array.from({ length: 12 }, (_, index) => index + 1),
-    estados: [],
-    profesionales: [
+  ): ReporteCitasPorMedico => {
+    const meses = Array.from({ length: 12 }, (_, index) => index + 1);
+    const profesionales: ReporteCitasPorMedico['profesionales'] = [
       { medico_id: 8, medico: 'Ana Gómez', tipo_profesional: 'MEDICO' },
       { medico_id: 9, medico: 'Luis Pérez', tipo_profesional: 'TERAPISTA' },
-    ],
-    cantidad_total: cantidadTotal,
-    resultados: [],
-  });
+    ];
+
+    return {
+      anio,
+      meses,
+      estados: states,
+      profesionales,
+      cantidad_total: cantidadTotal,
+      resultados: profesionales.flatMap((professional) =>
+        meses.flatMap((mes) => states.map((state) => ({
+          anio,
+          mes,
+          medico_id: professional.medico_id,
+          medico: professional.medico,
+          tipo_profesional: professional.tipo_profesional,
+          estado: state.codigo,
+          cantidad: professional.medico_id !== 8 || mes !== 1
+            ? 0
+            : state.codigo === 'PROGRAMADA'
+              ? Math.max(0, cantidadTotal - 1)
+              : state.codigo === 'ATENDIDA' && cantidadTotal > 0
+                ? 1
+                : 0,
+        }))),
+      ),
+    };
+  };
 
   const createFixture = async (): Promise<void> => {
     fixture = TestBed.createComponent(ReporteCitas);
@@ -57,6 +87,34 @@ describe('ReporteCitas', () => {
       label: 'Todos los profesionales',
     });
     expect(element.textContent).toContain('3');
+  });
+
+  it('renders an accessible monthly chart and per-state table with all months', () => {
+    const element = fixture.nativeElement as HTMLElement;
+    const chart = element.querySelector('app-monthly-appointments-chart svg');
+    const table = element.querySelector('app-report-details-table table');
+    const rows = table?.querySelectorAll('tbody tr');
+    const headers = Array.from(table?.querySelectorAll('thead th') ?? [])
+      .map((header) => header.textContent?.trim());
+
+    expect(chart?.getAttribute('role')).toBe('img');
+    expect(chart?.getAttribute('aria-labelledby')).toBe(
+      'monthly-chart-title monthly-chart-description',
+    );
+    expect(chart?.textContent).toContain('Ene');
+    expect(
+      Array.from(chart?.querySelectorAll('rect title') ?? [])
+        .map((title) => title.textContent?.trim()),
+    ).toContain('Ana Gómez · enero: 3 citas');
+    expect(element.textContent).toContain('Citas por mes, profesional y estado');
+    expect(rows).toHaveLength(24);
+    expect(headers).toEqual([
+      'Mes', 'Profesional', 'Programada', 'Confirmada',
+      'Cancelada', 'Reagendada', 'Atendida', 'No asistida', 'Total',
+    ]);
+    expect(rows?.[0].querySelectorAll('td')[1].textContent?.trim()).toBe('2');
+    expect(rows?.[0].querySelectorAll('td')[5].textContent?.trim()).toBe('1');
+    expect(table?.querySelector('tfoot')?.textContent).toContain('Total general');
   });
 
   it('does not show the professional filter to doctors', async () => {

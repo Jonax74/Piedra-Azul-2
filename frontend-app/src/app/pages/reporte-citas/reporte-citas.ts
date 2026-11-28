@@ -6,9 +6,11 @@ import { ReportesService } from '../../core/services/reportes.service';
 import { SearchableSelectOption } from '../../shared/components/searchable-select/searchable-select';
 import { ReporteCitasPorMedico } from '../../shared/models/reporte-citas.model';
 import { ReportFilters } from './components/report-filters';
+import { MonthlyAppointmentsChart } from './components/monthly-appointments-chart';
+import { ReportDetailsTable } from './components/report-details-table';
 
 @Component({
-  imports: [ReportFilters],
+  imports: [ReportFilters, MonthlyAppointmentsChart, ReportDetailsTable],
   selector: 'app-reporte-citas',
   styleUrl: './reporte-citas.scss',
   templateUrl: './reporte-citas.html',

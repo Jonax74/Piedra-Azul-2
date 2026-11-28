@@ -55,12 +55,12 @@
       <article class="report-total">
         <span class="eyebrow">Citas registradas</span>
         <strong>{{ report.cantidad_total }}</strong>
-        <p>
-          {{ selectedProfessionalLabel }}
-          · {{ report.anio }}
-        </p>
-        <small>Los datos se agregaron por mes, profesional y estado.</small>
+        <p>{{ selectedProfessionalLabel }} · {{ report.anio }}</p>
+        <small>El total incluye todos los estados de las citas.</small>
       </article>
+
+      <app-monthly-appointments-chart [report]="report" />
+      <app-report-details-table [report]="report" />
     } @else {
       <p class="report-message" role="status">Selecciona un año para consultar el reporte.</p>
     }

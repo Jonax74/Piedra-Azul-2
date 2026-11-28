@@ -1,0 +1,48 @@
+<section class="details-card surface" aria-labelledby="report-details-heading">
+  <div class="section-header">
+    <div>
+      <span class="eyebrow">Detalle</span>
+      <h3 id="report-details-heading">Citas por mes, profesional y estado</h3>
+    </div>
+  </div>
+
+  <div class="table-scroll" role="region" aria-label="Detalle de citas; desplázate horizontalmente para recorrer la tabla" tabindex="0">
+    <table>
+      <caption>Conteo de citas por mes, profesional y estado para {{ report.anio }}.</caption>
+      <thead>
+        <tr>
+          <th scope="col">Mes</th>
+          <th scope="col">Profesional</th>
+          @for (state of report.estados; track state.codigo) {
+            <th scope="col">{{ state.nombre }}</th>
+          }
+          <th scope="col">Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of rows; track row.key) {
+          <tr>
+            <th scope="row">{{ row.mes }}</th>
+            <td>
+              <span class="professional-name">{{ row.profesional }}</span>
+              <small>{{ row.tipoProfesional }}</small>
+            </td>
+            @for (state of row.estados; track state.codigo) {
+              <td class="numeric-cell">{{ state.cantidad }}</td>
+            }
+            <th scope="row" class="numeric-cell row-total">{{ row.total }}</th>
+          </tr>
+        }
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row" colspan="2">Total general</th>
+          @for (state of stateTotals; track state.codigo) {
+            <td class="numeric-cell">{{ state.cantidad }}</td>
+          }
+          <th scope="row" class="numeric-cell row-total">{{ report.cantidad_total }}</th>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+</section>

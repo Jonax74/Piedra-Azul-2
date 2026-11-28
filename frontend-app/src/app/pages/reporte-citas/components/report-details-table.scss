@@ -1,0 +1,89 @@
+.details-card {
+  padding: 24px;
+}
+
+.details-card .section-header {
+  margin-bottom: 16px;
+}
+
+.table-scroll {
+  overflow: auto;
+  border: 1px solid #e3edec;
+  border-radius: 5px;
+}
+
+table {
+  width: 100%;
+  min-width: 920px;
+  border-collapse: collapse;
+  font-size: .75rem;
+  text-align: left;
+}
+
+caption {
+  padding: 0;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+}
+
+thead {
+  background: #edf7f5;
+  color: #557174;
+}
+
+th,
+td {
+  padding: 11px 12px;
+  border-bottom: 1px solid #e3edec;
+  white-space: nowrap;
+}
+
+th {
+  font-weight: 700;
+}
+
+tbody tr:last-child th,
+tbody tr:last-child td {
+  border-bottom: 1px solid #d5e5e2;
+}
+
+td small {
+  display: block;
+  margin-top: 3px;
+  color: #809596;
+  font-size: .68rem;
+}
+
+.professional-name {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.numeric-cell {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.row-total {
+  color: var(--teal);
+}
+
+tfoot {
+  background: #f5faf9;
+}
+
+tfoot th,
+tfoot td {
+  border-bottom: 0;
+}
+
+@media (max-width: 560px) {
+  .details-card {
+    padding: 18px;
+  }
+}
