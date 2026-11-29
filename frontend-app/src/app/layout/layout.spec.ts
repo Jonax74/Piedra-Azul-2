@@ -86,4 +86,30 @@ describe('Layout', () => {
     element = fixture.nativeElement as HTMLElement;
     expect(element.querySelector('a[href="/reporte-citas"]')).toBeNull();
   });
+
+  it('shows staff history to administrators, schedulers, and doctors', () => {
+    for (const role of ['ADMIN', 'AGENDADOR', 'MEDICO']) {
+      roles = [role];
+      fixture.destroy();
+      fixture = TestBed.createComponent(Layout);
+      fixture.detectChanges();
+
+      const historyLink = (fixture.nativeElement as HTMLElement)
+        .querySelector('a[href="/historial-citas"]');
+      expect(historyLink).not.toBeNull();
+      expect(historyLink?.textContent).toContain('Historial');
+    }
+  });
+
+  it('keeps patient history in the menu without showing staff history', () => {
+    roles = ['PACIENTE'];
+    fixture.destroy();
+    fixture = TestBed.createComponent(Layout);
+    fixture.detectChanges();
+
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('a[href="/historial-citas"]')).toBeNull();
+    expect(element.querySelector('a[href="/historial"]')?.textContent)
+      .toContain('Historial de Citas');
+  });
 });

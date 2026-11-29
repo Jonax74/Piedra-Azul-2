@@ -19,6 +19,7 @@ export class Layout {
     { label: 'Mis citas', path: '/mis-citas', roles: ['PACIENTE'] },
     { label: 'Historial de Citas', path: '/historial', roles: ['PACIENTE'] },
     { label: 'Agenda', path: '/agenda', roles: ['ADMIN', 'AGENDADOR', 'MEDICO'] },
+    { label: 'Historial', path: '/historial-citas', roles: ['ADMIN', 'AGENDADOR', 'MEDICO'] },
     { label: 'Reporte de citas', path: '/reporte-citas', roles: ['MEDICO', 'AGENDADOR'] },
     { label: 'Médicos', path: '/medicos', roles: ['ADMIN'] },
     { label: 'Disponibilidad', path: '/disponibilidad', roles: ['ADMIN'] },
