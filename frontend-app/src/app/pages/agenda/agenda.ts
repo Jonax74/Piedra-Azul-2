@@ -1,6 +1,7 @@
 import { DatePipe, isPlatformBrowser } from '@angular/common';
 import { ChangeDetectorRef, Component, inject, PLATFORM_ID, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import { Auth } from '../../core/services/auth';
 import { CitasService, HistorialPacienteResponse, SeccionAgenda } from '../../core/services/citas.service';
 import { MedicosService } from '../../core/services/medicos.service';
@@ -27,13 +28,16 @@ export class Agenda {
   private readonly personasService = inject(PersonasService);
   private readonly citasService = inject(CitasService);
   private readonly auth = inject(Auth);
+  private readonly route = inject(ActivatedRoute);
   private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly platformId = inject(PLATFORM_ID);
   professionals: Medico[] = [];
   people: Persona[] = [];
   patientSuggestions: Paciente[] = [];
   readonly appointments = signal<Cita[]>([]);
-  readonly seccion = signal<SeccionAgenda>('agenda');
+  readonly seccion = signal<SeccionAgenda>(
+    this.route.snapshot.data['seccion'] === 'historial' ? 'historial' : 'agenda',
+  );
   private doctorAppointments: Cita[] = [];
   selectedProfessional = '';
   selectedDate = '';
@@ -141,32 +145,6 @@ export class Agenda {
 
   clearDoctorDateFilter(): void {
     this.selectedDate = '';
-    this.search();
-  }
-
-  cambiarSeccion(seccion: SeccionAgenda): void {
-    if (this.seccion() === seccion) return;
-
-    this.seccion.set(seccion);
-    this.selectedDate = '';
-    this.appointments.set([]);
-    this.doctorAppointments = [];
-    this.currentPage = 1;
-    this.availableAppointmentDates.set(new Set());
-    this.feedback.set('');
-
-    if (this.isDoctorOnly) {
-      this.loadAppointmentDates();
-      return;
-    }
-
-    if (this.isSchedulerOnly) this.loadSchedulerAppointmentDates();
-    if (this.isAdministrator) {
-      this.adminDatesLoadedKey = '';
-      this.adminDatesRequestedKey = '';
-      ++this.adminDatesRequestId;
-      this.loadAdminAppointmentDates(this.adminCalendarMonth);
-    }
     this.search();
   }
 
