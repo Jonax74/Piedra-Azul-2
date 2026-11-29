@@ -76,6 +76,9 @@
         "serve": {
           "builder": "@angular/build:dev-server",
           "options": {
+            "headers": {
+              "Content-Security-Policy": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' http://localhost:8000 http://localhost:8080 https://api.piedrazul.example https://auth.piedrazul.example; frame-src 'self' http://localhost:8080 https://auth.piedrazul.example"
+            },
             "allowedHosts": ["localhost", "127.0.0.1"]
           },
           "configurations": {

@@ -2,6 +2,8 @@ from datetime import timedelta
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils import timezone
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 
@@ -35,6 +37,7 @@ class CitaSerializer(serializers.ModelSerializer):
             "usuario",
         ]
 
+    @extend_schema_field(OpenApiTypes.OBJECT)
     def get_paciente_detalle(self, cita):
         persona = cita.paciente.persona
         return {
@@ -45,6 +48,7 @@ class CitaSerializer(serializers.ModelSerializer):
             },
         }
 
+    @extend_schema_field(OpenApiTypes.OBJECT)
     def get_medico_detalle(self, cita):
         persona = cita.medico.persona
         return {

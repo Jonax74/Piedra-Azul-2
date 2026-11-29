@@ -48,6 +48,7 @@ services:
       context: ./backend
     environment:
       DJANGO_DEBUG: ${DJANGO_DEBUG:-True}
+      DJANGO_BEHIND_PROXY: ${DJANGO_BEHIND_PROXY:-False}
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-local-dev-only-change-me}
       DJANGO_ALLOWED_HOSTS: "${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,[::1],backend}"
       DB_NAME: ${POSTGRES_DB}
@@ -86,6 +87,8 @@ services:
   frontend:
     build:
       context: ./frontend-app
+    environment:
+      HTTPS_BEHIND_PROXY: ${HTTPS_BEHIND_PROXY:-False}
     ports:
       - "4200:4200"
     volumes:

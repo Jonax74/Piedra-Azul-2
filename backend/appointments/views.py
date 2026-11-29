@@ -8,6 +8,8 @@ from django.db.models.functions import TruncDate
 from django.http import HttpResponse
 from django.utils import timezone
 from django.utils.text import slugify
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -192,6 +194,30 @@ class CitaDetailView(generics.RetrieveUpdateDestroyAPIView):
 class AgendaCitasView(APIView):
     permission_classes = [IsAgendadorOrAdmin]
 
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "seccion",
+                OpenApiTypes.STR,
+                OpenApiParameter.QUERY,
+                enum=["agenda", "historial"],
+                required=False,
+            ),
+            OpenApiParameter(
+                "medico",
+                OpenApiTypes.INT,
+                OpenApiParameter.QUERY,
+                required=False,
+            ),
+            OpenApiParameter(
+                "fecha",
+                OpenApiTypes.DATE,
+                OpenApiParameter.QUERY,
+                required=False,
+            ),
+        ],
+        responses={200: OpenApiTypes.OBJECT, 400: OpenApiTypes.OBJECT},
+    )
     def get(self, request):
         seccion = request.query_params.get("seccion", "agenda")
         if seccion not in {"agenda", "historial"}:
@@ -271,6 +297,21 @@ class AgendaCitasView(APIView):
 class HistorialPacienteView(APIView):
     permission_classes = [IsAgendadorDoctorOrAdmin]
 
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "cedula",
+                OpenApiTypes.STR,
+                OpenApiParameter.QUERY,
+                required=True,
+            ),
+        ],
+        responses={
+            200: OpenApiTypes.OBJECT,
+            400: OpenApiTypes.OBJECT,
+            404: OpenApiTypes.OBJECT,
+        },
+    )
     def get(self, request):
         documento = request.query_params.get("cedula", "").strip()
         if not documento.isdigit():
@@ -351,6 +392,27 @@ class HistorialPacienteView(APIView):
 class ReporteCitasPorMedicoView(APIView):
     permission_classes = [IsDoctorOrScheduler]
 
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "anio",
+                OpenApiTypes.INT,
+                OpenApiParameter.QUERY,
+                required=True,
+            ),
+            OpenApiParameter(
+                "medico",
+                OpenApiTypes.INT,
+                OpenApiParameter.QUERY,
+                required=False,
+            ),
+        ],
+        responses={
+            200: OpenApiTypes.OBJECT,
+            400: OpenApiTypes.OBJECT,
+            404: OpenApiTypes.OBJECT,
+        },
+    )
     def get(self, request):
         anio_texto = request.query_params.get("anio")
         try:
@@ -506,6 +568,31 @@ class ReporteCitasPorMedicoView(APIView):
 class FechasAgendaCitasView(APIView):
     permission_classes = [IsAgendadorOrAdmin]
 
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "seccion",
+                OpenApiTypes.STR,
+                OpenApiParameter.QUERY,
+                enum=["agenda", "historial"],
+                required=False,
+            ),
+            OpenApiParameter(
+                "mes",
+                OpenApiTypes.STR,
+                OpenApiParameter.QUERY,
+                description="Mes en formato YYYY-MM.",
+                required=True,
+            ),
+            OpenApiParameter(
+                "medico",
+                OpenApiTypes.INT,
+                OpenApiParameter.QUERY,
+                required=False,
+            ),
+        ],
+        responses={200: OpenApiTypes.OBJECT, 400: OpenApiTypes.OBJECT},
+    )
     def get(self, request):
         seccion = request.query_params.get("seccion", "agenda")
         if seccion not in {"agenda", "historial"}:
@@ -577,6 +664,34 @@ class FechasAgendaCitasView(APIView):
 class ExportarAgendaCitasView(APIView):
     permission_classes = [IsAgendadorOrAdmin]
 
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "seccion",
+                OpenApiTypes.STR,
+                OpenApiParameter.QUERY,
+                enum=["agenda", "historial"],
+                required=False,
+            ),
+            OpenApiParameter(
+                "medico",
+                OpenApiTypes.INT,
+                OpenApiParameter.QUERY,
+                required=True,
+            ),
+            OpenApiParameter(
+                "fecha",
+                OpenApiTypes.DATE,
+                OpenApiParameter.QUERY,
+                required=True,
+            ),
+        ],
+        responses={
+            (200, "text/csv"): OpenApiTypes.BINARY,
+            400: OpenApiTypes.OBJECT,
+            404: OpenApiTypes.OBJECT,
+        },
+    )
     def get(self, request):
         seccion = request.query_params.get("seccion", "agenda")
         if seccion not in {"agenda", "historial"}:
@@ -635,6 +750,28 @@ class ExportarAgendaCitasView(APIView):
 class ExportarAgendaMedicoView(APIView):
     permission_classes = [IsDoctorRole]
 
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "seccion",
+                OpenApiTypes.STR,
+                OpenApiParameter.QUERY,
+                enum=["agenda", "historial"],
+                required=False,
+            ),
+            OpenApiParameter(
+                "fecha",
+                OpenApiTypes.DATE,
+                OpenApiParameter.QUERY,
+                required=True,
+            ),
+        ],
+        responses={
+            (200, "text/csv"): OpenApiTypes.BINARY,
+            400: OpenApiTypes.OBJECT,
+            404: OpenApiTypes.OBJECT,
+        },
+    )
     def get(self, request):
         seccion = request.query_params.get("seccion", "agenda")
         if seccion not in {"agenda", "historial"}:
@@ -691,6 +828,28 @@ class ExportarAgendaMedicoView(APIView):
 class AgendaMedicoView(APIView):
     permission_classes = [IsDoctorRole]
 
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "seccion",
+                OpenApiTypes.STR,
+                OpenApiParameter.QUERY,
+                enum=["agenda", "historial"],
+                required=False,
+            ),
+            OpenApiParameter(
+                "fecha",
+                OpenApiTypes.DATE,
+                OpenApiParameter.QUERY,
+                required=False,
+            ),
+        ],
+        responses={
+            200: OpenApiTypes.OBJECT,
+            400: OpenApiTypes.OBJECT,
+            404: OpenApiTypes.OBJECT,
+        },
+    )
     def get(self, request):
         seccion = request.query_params.get("seccion", "agenda")
         if seccion not in {"agenda", "historial"}:
@@ -761,6 +920,27 @@ class AgendaMedicoView(APIView):
 class FranjasDisponiblesView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "medico",
+                OpenApiTypes.INT,
+                OpenApiParameter.QUERY,
+                required=True,
+            ),
+            OpenApiParameter(
+                "fecha",
+                OpenApiTypes.DATE,
+                OpenApiParameter.QUERY,
+                required=True,
+            ),
+        ],
+        responses={
+            200: OpenApiTypes.OBJECT,
+            400: OpenApiTypes.OBJECT,
+            404: OpenApiTypes.OBJECT,
+        },
+    )
     def get(self, request):
         medico_id = request.query_params.get("medico")
         fecha_texto = request.query_params.get("fecha")
@@ -826,6 +1006,28 @@ class FranjasDisponiblesView(APIView):
 class FechasDisponiblesView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "medico",
+                OpenApiTypes.INT,
+                OpenApiParameter.QUERY,
+                required=True,
+            ),
+            OpenApiParameter(
+                "mes",
+                OpenApiTypes.STR,
+                OpenApiParameter.QUERY,
+                description="Mes en formato YYYY-MM.",
+                required=True,
+            ),
+        ],
+        responses={
+            200: OpenApiTypes.OBJECT,
+            400: OpenApiTypes.OBJECT,
+            404: OpenApiTypes.OBJECT,
+        },
+    )
     def get(self, request):
         medico_id = request.query_params.get("medico")
         mes_texto = request.query_params.get("mes")
