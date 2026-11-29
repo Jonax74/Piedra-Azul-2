@@ -328,6 +328,28 @@ describe('Agenda', () => {
     expect(getAgenda).toHaveBeenLastCalledWith(undefined, undefined, 'historial');
   });
 
+  it('exports scheduler appointments using the history section', async () => {
+    roles = ['AGENDADOR'];
+    routeData.seccion = 'historial';
+    fixture.destroy();
+    fixture = TestBed.createComponent(Agenda);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const date = '2099-01-12';
+    component.selectedProfessional = '12';
+    component.selectedDate = date;
+    const downloadClick = vi.spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+
+    component.exportAppointments();
+
+    expect(exportarAgenda).toHaveBeenCalledWith(12, date, 'historial');
+    expect(downloadClick).toHaveBeenCalledOnce();
+    downloadClick.mockRestore();
+  });
+
   it('removes an appointment when its updated state leaves the current section', async () => {
     roles = ['AGENDADOR'];
     fixture.destroy();
