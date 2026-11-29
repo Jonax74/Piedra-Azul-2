@@ -1,5 +1,6 @@
 Django
 djangorestframework
+drf-spectacular
 django-cors-headers
 psycopg[binary]
 python-dotenv

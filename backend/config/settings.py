@@ -69,6 +69,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
 
     "rest_framework",
+    "drf_spectacular",
     "corsheaders",
 
     "users",
@@ -76,6 +77,7 @@ INSTALLED_APPS = [
     "appointments",
     "notifications",
     "common",
+    "config.apps.ConfigConfig",
 ]
 
 MIDDLEWARE = [
@@ -190,11 +192,74 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+}
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Piedrazul API",
+    "DESCRIPTION": "API del sistema de agenda médica Piedrazul.",
+    "VERSION": "1.0.0",
+    "SERVERS": [
+        {
+            "url": "http://localhost:8000",
+            "description": "Entorno local de pruebas",
+        },
+    ],
+    "APPEND_PATHS": {
+        "/api/health/": {
+            "get": {
+                "operationId": "health_retrieve",
+                "tags": ["health"],
+                "responses": {
+                    "200": {
+                        "description": "Estado de disponibilidad del servicio.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "status": {"type": "string"},
+                                    },
+                                    "required": ["status"],
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        },
+        "/api/health/ready/": {
+            "get": {
+                "operationId": "health_ready_retrieve",
+                "tags": ["health"],
+                "responses": {
+                    "200": {
+                        "description": "Estado de disponibilidad y PostgreSQL.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "status": {"type": "string"},
+                                    },
+                                    "required": ["status"],
+                                },
+                            },
+                        },
+                    },
+                    "503": {"description": "PostgreSQL no está disponible."},
+                },
+            },
+        },
+    },
 }
 
 # Detrás de un proxy HTTPS (ingress). Se activa solo por variable de entorno.
-if os.getenv("DJANGO_BEHIND_PROXY", "False").lower() == "true":
+DJANGO_BEHIND_PROXY = os.getenv("DJANGO_BEHIND_PROXY", "False").lower() == "true"
+if DJANGO_BEHIND_PROXY:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    if not DEBUG:
+        SECURE_HSTS_SECONDS = 31536000
 
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
