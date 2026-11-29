@@ -1,0 +1,242 @@
+@startuml 05-clases-frontend
+title Diagrama de Clases - Aplicación Web (Angular)
+
+left to right direction
+skinparam shadowing false
+skinparam linetype polyline
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+skinparam ArrowColor #555555
+skinparam ClassBorderColor #455A64
+skinparam ClassBackgroundColor #FAFAFA
+skinparam PackageBorderColor #90A4AE
+skinparam PackageFontStyle bold
+skinparam nodesep 40
+skinparam ranksep 55
+hide empty members
+
+package "Páginas (pages)" as P #E3F2FD {
+  class Layout {
+    +auth: Auth
+    +isVisible(roles): boolean
+    +logout(): void
+  }
+  class Login {
+    +auth: Auth
+    +login(): Promise<void>
+  }
+  class RegistroPaciente {
+    -api: ApiService
+    +isStaffRegistration: boolean
+  }
+  class Dashboard {
+    +auth: Auth
+    -citasService: CitasService
+    +isPatientOnly(): boolean
+  }
+  class Agenda {
+    -auth: Auth
+    -citasService: CitasService
+    -medicosService: MedicosService
+    -personasService: PersonasService
+    +cambiarSeccion(seccion): void
+    +exportAppointments(): void
+    +openPatientHistory(): void
+  }
+  class AgendarCita {
+    -authService: AuthService
+    -citasService: CitasService
+    -medicosService: MedicosService
+    -personasService: PersonasService
+    -disponibilidadService: DisponibilidadService
+    -configuracionService: ConfiguracionService
+    +selectPatient(p): void
+    +selectProfessional(m): void
+    +dateChanged(): void
+  }
+  class MisCitas {
+    -citasService: CitasService
+    +onFilterChange(): void
+    +updateAppointment(c): void
+  }
+  class Historial {
+    -citasService: CitasService
+    +onFilterChange(): void
+  }
+  class Medicos {
+    -medicosService: MedicosService
+    -personasService: PersonasService
+    -disponibilidadService: DisponibilidadService
+    +saveProfessional(form): void
+  }
+  class Disponibilidad {
+    -disponibilidadService: DisponibilidadService
+    -medicosService: MedicosService
+    -personasService: PersonasService
+    +saveSchedule(): void
+  }
+  class Configuracion {
+    -configuracionService: ConfiguracionService
+    +guardar(): void
+  }
+}
+
+package "Componentes compartidos (shared.components)" as S #E8F5E9 {
+  class AppointmentActions {
+    -citasService: CitasService
+    -configuracionService: ConfiguracionService
+    -auth: Auth
+    +openStatusConfirmation(status): void
+    +confirmStatusChange(): void
+    +openReschedule(): void
+    +reschedule(): void
+  }
+  class SearchableSelect <<ControlValueAccessor>> {
+    +options: SearchableSelectOption[]
+    +select(option): void
+  }
+  class DatePicker <<ControlValueAccessor>> {
+    +selectDate(date): void
+    +changeMonth(offset): void
+  }
+  class RegistrarPacienteLink {
+    -auth: Auth
+    +isScheduler: boolean
+  }
+}
+
+package "Acceso (core.guards / core.interceptors)" as G #FFF3E0 {
+  class authGuard <<CanActivateFn>>
+  class roleGuard <<CanActivateFn>> {
+    route.data.roles
+  }
+  class authInterceptor <<HttpInterceptorFn>> {
+    Authorization: Bearer token
+  }
+}
+
+package "Servicios (core.services)" as SV #FFFDE7 {
+  class CitasService {
+    +getAgenda(medicoId, fecha, seccion)
+    +getAgendaMedico(fecha, seccion)
+    +getHistorialPaciente(cedula)
+    +getFranjasDisponibles(medicoId, fecha)
+    +getFechasDisponibles(medicoId, mes)
+    +getCitas()
+    +crearCita(payload)
+    +actualizarEstadoCita(id, estado, ...)
+    +exportarAgenda(medicoId, fecha)
+  }
+  class MedicosService {
+    +getMedicos(params)
+    +getEspecialidades()
+    +crearMedico(payload)
+    +actualizarMedico(id, payload)
+  }
+  class PersonasService {
+    +getPacientes(params)
+    +getPersonas()
+  }
+  class DisponibilidadService {
+    +getDisponibilidades()
+    +getMedicoDisponibilidades()
+    +crearDisponibilidad(payload)
+    +eliminarDisponibilidad(id)
+    +asociarConMedico(payload)
+  }
+  class ConfiguracionService {
+    +getConfiguracion()
+    +actualizarConfiguracion(payload)
+  }
+  class AuthService {
+    +getCurrentUser()
+    +getProfile()
+    +getProfileSync()
+  }
+}
+
+package "Infraestructura (core.services)" as I #F3E5F5 {
+  class ApiService {
+    -apiUrl: string
+    +get(path, params)
+    +getBlob(path, params)
+    +post(path, body)
+    +put(path, body)
+    +patch(path, body)
+    +delete(path)
+  }
+  class Auth {
+    +isAuthenticated: Signal<boolean>
+    +username: Signal<string>
+    +roles: Signal<string[]>
+    +initialize(): Promise<boolean>
+    +login(): Promise<void>
+    +logout(): Promise<void>
+    +getToken(): Promise<string>
+    +hasAnyRole(roles): boolean
+  }
+  class Keycloak <<keycloak-js>>
+  class HttpClient <<@angular/common/http>>
+}
+
+package "Modelos (shared.models)" as M #FCE4EC {
+  interface Cita {
+    id, paciente, medico
+    fecha_hora, estado
+    observacion, motivo_cancelacion
+  }
+  interface Medico {
+    persona, tipo_profesional
+    estado, especialidades
+  }
+  interface Persona {
+    primer_nombre, primer_apellido
+    genero, dni, telefono, correo
+  }
+  interface Especialidad {
+    nombre
+  }
+  interface Disponibilidad {
+    dia_semana, hora_inicio
+    hora_fin, intervalo
+  }
+  interface ConfiguracionSistema {
+    semanas_agendamiento, activo
+  }
+  interface UsuarioAutenticado {
+    user_id, username, roles
+  }
+  interface PerfilUsuario {
+    id, keycloak_user_id
+    estado, persona_id, roles
+  }
+}
+
+' ---- dependencias (flujo de izquierda a derecha) ----
+Agenda ..> AppointmentActions : usa (Agenda y MisCitas)
+AppointmentActions ..> CitasService
+
+CitasService ..> ApiService
+MedicosService ..> ApiService
+PersonasService ..> ApiService
+DisponibilidadService ..> ApiService
+ConfiguracionService ..> ApiService
+AuthService ..> HttpClient
+ApiService ..> HttpClient
+
+authGuard ..> Auth
+roleGuard ..> Auth
+authInterceptor ..> Auth : token
+Auth ..> Keycloak
+
+Medico "1" o-- "*" Especialidad
+Medico ..> Persona
+Cita ..> Medico
+Cita ..> Persona
+
+note bottom of S
+  Las páginas y los componentes inyectan los servicios con inject():
+  ver sus atributos. Los servicios tipan sus respuestas con los modelos.
+end note
+
+@enduml
