@@ -1,0 +1,33 @@
+@startuml 01-c1-contexto
+!include <C4/C4_Context>
+
+title Diagrama de Contexto (C1) - Sistema de Reserva de Citas Piedrazul
+
+LAYOUT_TOP_DOWN()
+HIDE_STEREOTYPE()
+skinparam linetype ortho
+skinparam wrapWidth 220
+skinparam maxMessageSize 160
+skinparam nodesep 160
+skinparam ranksep 130
+
+Person(paciente, "Paciente\n[Person]", "Se registra, agenda, consulta,\nreagenda y cancela sus citas")
+Person(agendador, "Agendador\n[Person]", "Agenda y gestiona citas\nen nombre de los pacientes")
+Person(medico, "Médico / Terapista\n[Person]", "Consulta su agenda diaria\ny administra su disponibilidad")
+Person(admin, "Administrador\n[Person]", "Gestiona médicos, especialidades,\ndisponibilidad y configuración")
+
+System(piedrazul, "Piedrazul\n[Software System]", "Sistema web de reserva y gestión de citas médicas: agenda, disponibilidad de profesionales, historial y exportación de agenda a CSV")
+
+System_Ext(keycloak, "Keycloak\n[External System]", "Proveedor de identidad OIDC: login, tokens JWT, realm 'piedrazul' y roles (ADMIN, AGENDADOR, MEDICO, PACIENTE)")
+
+Rel_D(paciente, piedrazul, "Gestiona sus citas", "HTTPS")
+Rel_D(agendador, piedrazul, "Agenda citas", "HTTPS")
+Rel_R(medico, piedrazul, "Consulta su agenda", "HTTPS")
+Rel_U(admin, piedrazul, "Administra el sistema", "HTTPS")
+Rel_R(piedrazul, keycloak, "Autentica (OIDC), valida JWT y crea cuentas", "OIDC / REST Admin API")
+
+Lay_R(paciente, agendador)
+Lay_D(medico, admin)
+
+SHOW_LEGEND()
+@enduml
