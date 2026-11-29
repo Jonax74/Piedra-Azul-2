@@ -1,0 +1,211 @@
+@startuml 06-clases-backend
+title Diagrama de Clases - API Backend (Django REST Framework)
+
+top to bottom direction
+skinparam shadowing false
+skinparam linetype polyline
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+skinparam ArrowColor #555555
+skinparam ClassBorderColor #455A64
+skinparam ClassBackgroundColor #FAFAFA
+skinparam PackageBorderColor #90A4AE
+skinparam PackageFontStyle bold
+skinparam nodesep 45
+skinparam ranksep 60
+hide empty members
+
+class "Vistas (DRF APIView / generics)" as Views <<views>> #E3F2FD {
+  --config.api_views--
+  MeView, ProfileView, RegistroPacienteView
+  --persons.views--
+  Paciente, Medico, Especialidad, Disponibilidad,
+  MedicoDisponibilidad (ListCreate / Detail)
+  --appointments.views--
+  CitaListCreate / CitaDetail
+  AgendaCitas / AgendaMedico / HistorialPaciente
+  FranjasDisponibles / FechasDisponibles
+  ExportarAgenda (CSV) / ConfiguracionSistema
+}
+
+package "Seguridad (config.security)" as SEC #FFF3E0 {
+  class KeycloakJWTAuthentication {
+    +authenticate(request): (KeycloakUser, token)
+  }
+  class KeycloakUser <<dataclass>> {
+    +user_id: str
+    +username: str
+    +roles: list[str]
+    +is_authenticated: bool
+  }
+  abstract class BasePermission <<DRF>> {
+    +has_permission(request, view)
+  }
+  class "Permisos por rol" as Roles {
+    IsAdminRole
+    IsDoctorRole
+    IsAgendadorOrAdmin
+    IsAgendadorDoctorOrAdmin
+  }
+}
+
+class "Serializadores (DRF Serializer)" as Ser <<serializers>> #E8F5E9 {
+  --persons.serializers--
+  Persona, Paciente, Medico, Especialidad,
+  Disponibilidad (ModelSerializer)
+  --appointments.serializers--
+  Cita, FranjaDisponible, ConfiguracionSistema
+  --users.serializers--
+  RegistroPacienteSerializer
+}
+
+package "Servicios" as SVC #FFFDE7 {
+  class "appointments.services" as ApptSvc <<module>> {
+    +obtener_franjas_disponibles(medico_id, fecha)
+    +obtener_fechas_disponibles(medico_id, mes)
+    +fecha_dentro_de_ventana(fecha_hora)
+    +validar_cita_programable(...)
+  }
+  class "users.services" as UserSvc <<module>> {
+    +sincronizar_usuario_keycloak(keycloak_user_id, username, roles)
+  }
+  class "users.registration" as Registration <<module>> {
+    +registrar_paciente(username, password, persona)
+    +registrar_medico(...)
+  }
+  class KeycloakAdminError <<Exception>>
+  class RegistrationConflict <<Exception>>
+}
+
+package "Estados de cita (appointments.states) - patrón State" as ST #F3E5F5 {
+  abstract class EstadoCita {
+    +nombre: str
+    +transiciones_permitidas: frozenset
+    +validar_transicion(cita, nuevo_estado, fecha_hora)
+    +transicionar(cita, nuevo_estado, fecha_hora)
+  }
+  class Programada
+  class Confirmada
+  class Cancelada
+  class Reagendada
+  class Atendida
+  class NoAsistida
+}
+
+package "Modelos de dominio (Django ORM)" as M #FCE4EC {
+  class Rol {
+    +id: int
+    +nombre: str
+  }
+  class Usuario {
+    +id: int
+    +username: str
+    +keycloak_user_id: str
+    +estado: ACTIVO | INACTIVO
+  }
+  class UsuarioRol
+  class Persona {
+    +id: int
+    +primer_nombre: str
+    +primer_apellido: str
+    +genero: str
+    +fecha_nacimiento: date
+    +telefono: str
+    +dni: int
+    +correo: str
+  }
+  class Paciente
+  class Medico {
+    +tipo_profesional: MEDICO | TERAPISTA
+    +estado: ACTIVO | INACTIVO
+  }
+  class Especialidad {
+    +id: int
+    +nombre: str
+  }
+  class Disponibilidad {
+    +dia_semana: str
+    +hora_inicio: time
+    +hora_fin: time
+    +intervalo: int
+  }
+  class MedicoEspecialidad
+  class MedicoDisponibilidad
+  class Cita {
+    +id: int
+    +fecha_hora: datetime
+    +estado: str
+    +observacion: str
+    +motivo_cancelacion: str
+    +estado_actual: EstadoCita
+    +cambiar_estado(nuevo_estado, fecha_hora)
+  }
+  class HistoriaClinica {
+    +fecha_hora: datetime
+    +descripcion: str
+  }
+  class ConfiguracionSistema {
+    +semanas_agendamiento: int
+    +activo: bool
+  }
+  class Festivo {
+    +fecha: date
+    +descripcion: str
+  }
+}
+
+' ---------- Vistas -> capas ----------
+Views ..> Ser : valida y serializa
+Views ..> ApptSvc : franjas y reglas
+Views ..> UserSvc : sincroniza perfil
+Views ..> Registration : registra paciente / médico
+Views ..> KeycloakJWTAuthentication : authentication_classes
+Views ..> BasePermission : permission_classes
+
+ApptSvc -[hidden]down- UserSvc
+UserSvc -[hidden]down- Registration
+Ser -[hidden]right- SVC
+SVC -[hidden]right- SEC
+
+' ---------- Seguridad ----------
+KeycloakJWTAuthentication ..> KeycloakUser : crea
+BasePermission <|-- Roles
+
+Registration ..> KeycloakAdminError : lanza
+Registration ..> RegistrationConflict : lanza
+
+' ---------- Patrón State ----------
+EstadoCita <|-- Programada
+EstadoCita <|-- Confirmada
+EstadoCita <|-- Cancelada
+EstadoCita <|-- Reagendada
+EstadoCita <|-- Atendida
+EstadoCita <|-- NoAsistida
+Cita .down.> EstadoCita : delega transiciones
+
+' ---------- Relaciones del dominio (Cita -> Usuario/Paciente/Médico -> Persona) ----------
+Cita "*" -- "1" Usuario : creada por
+Cita "*" -- "1" Paciente
+Cita "*" -- "1" Medico
+Usuario "0..1" -- "1" Persona
+Paciente "0..1" -- "1" Persona
+Medico "0..1" -- "1" Persona
+Cita "1" -right- "0..1" HistoriaClinica
+Rol "1" -right- "*" UsuarioRol
+UsuarioRol "*" -right- "1" Usuario
+Medico "1" -right- "*" MedicoEspecialidad
+MedicoEspecialidad "*" -right- "1" Especialidad
+Medico "1" -- "*" MedicoDisponibilidad
+MedicoDisponibilidad "*" -- "1" Disponibilidad
+ConfiguracionSistema -[hidden]right- Festivo
+Usuario -[hidden]right- Paciente
+Paciente -[hidden]right- Medico
+
+note bottom of SVC
+  Serializadores y servicios operan sobre
+  los modelos de dominio (Django ORM).
+end note
+
+SVC -[hidden]down- M
+
+@enduml
