@@ -1,0 +1,41 @@
+@startuml 02-c2-contenedores
+!include <C4/C4_Container>
+
+title Diagrama de Contenedores (C2) - Piedrazul
+
+LAYOUT_TOP_DOWN()
+HIDE_STEREOTYPE()
+skinparam linetype ortho
+skinparam wrapWidth 200
+skinparam maxMessageSize 150
+skinparam nodesep 160
+skinparam ranksep 130
+
+Person(usuarios, "Usuarios\n[Person]", "Paciente, Agendador,\nMédico y Administrador")
+
+System_Boundary(sis, "Sistema Piedrazul") {
+  Container(web, "Aplicación Web", "Container: Angular 22, SSR (Express), Bootstrap, keycloak-js", "SPA con renderizado en servidor. Páginas de citas, agenda, médicos, disponibilidad y configuración según el rol")
+  Container(api, "API Backend", "Container: Python, Django + Django REST Framework", "API REST /api. Valida el JWT, aplica permisos por rol, reglas de agendamiento y exporta agendas a CSV")
+}
+
+System_Boundary(identidad, "Identidad") {
+  Container(kc, "Keycloak", "Container: Keycloak 26", "Realm 'piedrazul', cliente público 'piedrazul-frontend', roles y usuarios")
+}
+
+System_Boundary(datos, "PostgreSQL 16 (red privada)") {
+  ContainerDb(db_app, "piedra_db", "Container: PostgreSQL", "Personas, pacientes, médicos, disponibilidad, usuarios, roles, citas, historia clínica y configuración")
+  ContainerDb(db_kc, "keycloak_db", "Container: PostgreSQL", "Realm, clientes y credenciales de Keycloak")
+}
+
+Rel_D(usuarios, web, "Usa desde el navegador", "HTTPS")
+Rel_D(web, api, "Consume la API con Bearer JWT", "HTTPS / JSON")
+Rel_R(web, kc, "Inicia sesión (tokens)", "OIDC (keycloak-js)")
+Rel_R(api, kc, "Valida JWT (JWKS) y crea usuarios", "HTTP / REST Admin API")
+Rel_D(api, db_app, "Lee y escribe", "Django ORM / TCP 5432")
+Rel_D(kc, db_kc, "Lee y escribe", "JDBC / TCP 5432")
+
+Lay_D(web, api)
+Lay_R(db_app, db_kc)
+
+SHOW_LEGEND()
+@enduml
