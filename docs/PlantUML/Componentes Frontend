@@ -1,0 +1,67 @@
+@startuml 03-c3-componentes-frontend
+!include <C4/C4_Component>
+
+title Diagrama de Componentes (C3) - Aplicación Web (Angular)
+
+LAYOUT_TOP_DOWN()
+HIDE_STEREOTYPE()
+skinparam linetype ortho
+skinparam wrapWidth 200
+skinparam maxMessageSize 130
+skinparam nodesep 160
+skinparam ranksep 130
+
+
+Container_Boundary(web, "Aplicación Web - Angular") {
+
+  Component(rutas, "Enrutador", "Component: app.routes", "Define las rutas, carga perezosa de páginas y datos de roles por ruta")
+  Component(guards, "Guards de acceso", "Component: authGuard, roleGuard", "Consultan el gestor de sesión: exigen sesión iniciada y rol permitido; redirigen a /login o /dashboard")
+  Component(layout, "Layout", "Component: Layout, App", "Estructura de la aplicación: menú según el rol y cierre de sesión")
+
+  Component(publicas, "Páginas públicas", "Component: Login, RegistroPaciente", "Inicio de sesión y registro de pacientes")
+  Component(paciente, "Páginas de paciente", "Component: MisCitas, Historial", "Citas propias, reagendar, cancelar e historial")
+  Component(operacion, "Páginas de operación", "Component: Dashboard, Agenda, AgendarCita", "Resumen, agenda por médico y agendamiento de citas")
+  Component(admin, "Páginas de administración", "Component: Medicos, Disponibilidad, Configuracion", "Médicos, horarios de disponibilidad y ventana de agendamiento")
+
+  Component(compartidos, "Componentes compartidos", "Component: AppointmentActions, SearchableSelect, DatePicker, RegistrarPacienteLink", "Acciones sobre citas y controles de formulario reutilizables")
+
+  Component(servicios, "Servicios de dominio", "Component: CitasService, MedicosService, PersonasService, DisponibilidadService, ConfiguracionService, AuthService", "Un método por endpoint de la API")
+  Component(api, "Cliente HTTP", "Component: ApiService", "Envuelve HttpClient con la URL base de la API")
+  Component(interceptor, "Interceptor de autenticación", "Component: authInterceptor", "Agrega Authorization: Bearer a cada petición a /api/")
+  Component(auth, "Gestor de sesión", "Component: Auth (keycloak-js)", "Inicializa Keycloak, login, logout, token y roles")
+}
+
+Container(backend, "API Backend", "Container: Django REST Framework", "API REST /api")
+System_Ext(kc, "Keycloak\n[External System]", "Proveedor OIDC")
+
+Rel_D(rutas, guards, "Protege rutas")
+Rel_D(guards, layout, "Permite el acceso")
+
+Rel_D(layout, paciente, "Renderiza")
+Rel_D(layout, operacion, "Renderiza")
+Rel_D(layout, admin, "Renderiza")
+Rel_L(rutas, publicas, "Carga")
+
+Rel_D(paciente, compartidos, "Usa")
+Rel_D(operacion, compartidos, "Usa")
+
+Rel_D(paciente, servicios, "Consulta")
+Rel_D(operacion, servicios, "Consulta")
+Rel_D(admin, servicios, "Consulta")
+Rel_D(compartidos, servicios, "Cambia estado")
+Rel_D(publicas, api, "Registra pacientes")
+Rel_D(publicas, auth, "Inicia sesión")
+
+Rel_D(servicios, api, "Llama")
+Rel_D(api, interceptor, "Pasa por")
+Rel_D(interceptor, auth, "Obtiene el token")
+
+Rel_D(interceptor, backend, "Peticiones REST", "HTTPS / JSON + JWT")
+Rel_D(auth, kc, "Autentica", "OIDC")
+
+Lay_R(paciente, operacion)
+Lay_R(operacion, admin)
+Lay_R(interceptor, auth)
+
+SHOW_LEGEND()
+@enduml
