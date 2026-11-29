@@ -104,8 +104,9 @@ desarrollo local; no reutilices estas credenciales en otros entornos.
   Ahí se definen `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`,
   `KEYCLOAK_DB`, `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD`,
   `POSTGRES_PORT`, `KEYCLOAK_PORT`, `DJANGO_DEBUG`, `DJANGO_SECRET_KEY` y
-  `DJANGO_ALLOWED_HOSTS`. La plantilla `.env.example` contiene valores locales
-  de ejemplo; no son credenciales seguras ni deben usarse en producción.
+  `DJANGO_ALLOWED_HOSTS`, además de los indicadores de proxy HTTPS. La plantilla
+  `.env.example` contiene valores locales de ejemplo; no son credenciales seguras
+  ni deben usarse en producción.
 - `POSTGRES_PORT` y `KEYCLOAK_PORT` cambian los puertos publicados en el equipo.
   Los puertos de Django (`8000`) y Angular (`4200`) están definidos en
   `docker-compose.yml`; si se cambian, también hay que revisar las URLs que usa
@@ -125,6 +126,11 @@ desarrollo local; no reutilices estas credenciales en otros entornos.
 - Este Compose está preparado para desarrollo: usa `start-dev` de Keycloak,
   `runserver` de Django y el servidor de desarrollo de Angular. No lo expongas
   como configuración de producción.
+- `DJANGO_BEHIND_PROXY=True` y `HTTPS_BEHIND_PROXY=True` habilitan el tratamiento
+  de HTTPS detrás de un proxy/ingress; úsalos solo cuando el proxy termine TLS y
+  reenvíe correctamente el protocolo. HSTS se envía únicamente en esa
+  configuración (y Django requiere además `DJANGO_DEBUG=False`). Déjalos en
+  `False` para el entorno local HTTP.
 - Si se agregan servicios, dependencias o variables necesarias para desarrollar,
   documenta y versiona sus archivos de configuración de ejemplo para que todos
   puedan reproducir el entorno.
@@ -144,6 +150,40 @@ sincroniza sus IDs con PostgreSQL y deja la contrasena de prueba en
 Las cuentas `medico.carlos` y `paciente.ana` quedan vinculadas a sus personas
 correspondientes. La vinculacion tambien puede hacerse al crear o editar un
 paciente o medico usando el campo opcional `usuario_id` en la API.
+
+## Preparar OWASP ZAP
+
+Usar solo el entorno local de pruebas; no ejecutar un escaneo activo contra
+produccion. La base `piedra_db` ya contiene datos de prueba. Desde PowerShell,
+con Docker Compose iniciado, prepara las cuentas aisladas para ZAP:
+
+```powershell
+.\scripts\prepare-zap-test.ps1
+```
+
+El script crea o actualiza solo las cuentas `paciente1`, `paciente2`,
+`agendador1` y `admin1` en el realm `piedrazul`, las vincula con roles y datos
+locales sintéticos, valida el esquema OpenAPI y respalda `piedra_db` y
+`keycloak_db` en `backups/zap/` antes del escaneo. La contraseña local por
+defecto es `Piedrazul123!`; puedes pasar otra con `-Password`. No reutilices
+esas cuentas o contraseñas en otros entornos.
+
+En ZAP, importa `http://localhost:8000/api/schema/` con la opción de importar
+OpenAPI y configura el Context para incluir `http://localhost:4200` y
+`http://localhost:8000`. El esquema declara autenticación Bearer; para recorrer
+endpoints protegidos configura en ZAP la autenticación/token de cada cuenta de
+prueba. No incluyas `http://localhost:8080` (Keycloak) en este escaneo salvo que
+también quieras evaluar el proveedor de identidad: la alerta anterior de token
+anti-CSRF provenía de su formulario, no de la aplicación.
+
+Ejecuta el escaneo activo solo contra esos servicios locales y conserva los
+respaldos de PostgreSQL en `backups/zap/` hasta acabar. HSTS solo se envía en
+conexiones HTTPS; el entorno local HTTP no permite confirmar esa cabecera.
+Compruébala en un entorno HTTPS que termine TLS en el proxy configurado para
+reenviar `X-Forwarded-Proto: https`.
+
+El esquema y Swagger UI están disponibles solo con `DJANGO_DEBUG=True`:
+<http://localhost:8000/api/schema/> y <http://localhost:8000/api/docs/>.
 
 ## Pruebas automatizadas
 
