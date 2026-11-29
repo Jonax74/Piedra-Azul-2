@@ -1,0 +1,37 @@
+@startuml
+title Vista física (4+1): despliegue actual de Piedra Azul
+
+left to right direction
+skinparam linetype ortho
+skinparam shadowing false
+skinparam nodesep 45
+skinparam ranksep 55
+
+actor "Paciente / personal" as User
+
+node "Equipo cliente" as Client {
+  artifact "Navegador web" as Browser
+}
+
+node "Host Docker Compose\n(entorno local de desarrollo)" as Host {
+  node "Red bridge\npiedra-azul-network" as Network {
+    node "Frontend\nAngular CLI (ng serve)\npuerto 4200" as Frontend
+    node "API\nDjango REST Framework\npuerto 8000" as Backend
+    node "Identidad\nKeycloak 26\npuerto 8080" as Keycloak
+    database "PostgreSQL 16\npuerto 5432" as PostgreSQL
+  }
+}
+
+User --> Browser
+Browser --> Frontend : HTTP / puerto publicado 4200
+Browser --> Keycloak : inicio de sesión OIDC / 8080
+Browser --> Backend : API REST con token / 8000
+Backend --> Keycloak : validación JWKS y administración
+Backend --> PostgreSQL : SQL / base de datos de la aplicación
+Keycloak --> PostgreSQL : JDBC / keycloak_db
+
+note right of Host
+  Compose publica los puertos de desarrollo.
+  PostgreSQL conserva los datos en postgres_data.
+end note
+@enduml
