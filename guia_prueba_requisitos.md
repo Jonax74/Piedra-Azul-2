@@ -79,3 +79,16 @@ En **Configuración**, cambia las semanas y pulsa **Guardar cambios**. En **Disp
 - Reserva exitosa: `Cita agendada correctamente para el ...`.
 - Agenda: `Se encontraron N citas para el ...`.
 - Configuración: `Configuración guardada correctamente.`.
+
+## RNF-3: pirámide de pruebas
+
+Desde la raíz, ejecuta la suite backend con la base SQLite temporal de pruebas:
+
+```powershell
+Set-Location backend
+..\.venv\Scripts\python.exe manage.py test --settings=config.test_settings --verbosity=2
+```
+
+Incluye las pruebas unitarias existentes y los niveles de integración, sistema
+y aceptación. La matriz y evidencia de la última ejecución están en
+[docs/PRUEBAS_RNF3.md](docs/PRUEBAS_RNF3.md).
