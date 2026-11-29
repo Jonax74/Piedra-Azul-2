@@ -1,0 +1,59 @@
+@startuml 04-c3-componentes-backend
+!include <C4/C4_Component>
+
+title Diagrama de Componentes (C3) - API Backend (Django REST Framework)
+
+LAYOUT_TOP_DOWN()
+HIDE_STEREOTYPE()
+skinparam linetype ortho
+skinparam wrapWidth 200
+skinparam maxMessageSize 130
+skinparam nodesep 160
+skinparam ranksep 130
+
+Container(web, "Aplicación Web", "Container: Angular 22", "Consume la API con Bearer JWT")
+System_Ext(kc, "Keycloak\n[External System]", "OIDC, JWKS y Admin API")
+ContainerDb(db, "piedra_db", "Container: PostgreSQL", "Base de datos del negocio")
+
+Container_Boundary(api, "API Backend - Django") {
+
+  Component(authn, "Autenticación JWT", "Component: config.security.KeycloakJWTAuthentication", "Valida el token RS256 con las claves JWKS y construye KeycloakUser con sus roles")
+  Component(authz, "Permisos por rol", "Component: config.security.permissions", "IsAdminRole, IsDoctorRole, IsAgendadorOrAdmin, IsAgendadorDoctorOrAdmin")
+
+  Component(identidad, "API de Identidad", "Component: config.api_views, config.health", "MeView, ProfileView, RegistroPacienteView y endpoints de salud")
+  Component(personas, "API de Personas", "Component: persons.views, persons.serializers", "CRUD de pacientes, médicos, especialidades y disponibilidad; persiste con los modelos de dominio")
+  Component(citas, "API de Citas", "Component: appointments.views, appointments.serializers", "Citas, agenda, historial, franjas disponibles, exportación CSV y configuración; persiste con los modelos de dominio")
+
+  Component(usuarios, "Servicios de usuarios", "Component: users.services, users.registration", "Sincroniza el usuario del token y registra pacientes y médicos en Keycloak y en la base de datos")
+  Component(agenda, "Servicio de agendamiento", "Component: appointments.services", "Calcula franjas y fechas libres y valida la ventana y la disponibilidad")
+
+  Component(estados, "Estados de cita", "Component: appointments.states", "Patrón State: valida las transiciones de estado; lo invoca Cita.cambiar_estado()")
+  Component(orm, "Modelos de dominio", "Component: Django ORM: users, persons, appointments", "Usuario, Persona, Paciente, Medico, Disponibilidad, Cita, HistoriaClinica y ConfiguracionSistema")
+}
+
+Rel_D(web, authn, "Peticiones REST", "HTTPS / JSON + Bearer JWT")
+Rel_L(authn, kc, "Descarga claves JWKS", "HTTP")
+Rel_D(authn, authz, "Entrega KeycloakUser")
+
+Rel_D(authz, citas, "Autoriza")
+Rel_D(authz, identidad, "Autoriza")
+Rel_D(authz, personas, "Autoriza")
+
+Rel_D(citas, agenda, "Consulta franjas")
+Rel_D(citas, estados, "Cambia estado")
+Rel_D(identidad, usuarios, "Sincroniza y registra paciente")
+Rel_D(personas, usuarios, "Registra médico")
+
+Rel_L(usuarios, kc, "Crea usuarios y asigna roles", "REST Admin API")
+
+Rel_D(agenda, orm, "Consulta")
+Rel_D(usuarios, orm, "Persiste")
+Rel_D(orm, db, "Lee y escribe", "SQL / TCP 5432")
+
+Lay_R(personas, identidad)
+Lay_R(identidad, citas)
+Lay_R(usuarios, agenda)
+Lay_R(agenda, estados)
+
+SHOW_LEGEND()
+@enduml
