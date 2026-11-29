@@ -1,6 +1,6 @@
 import { NgZone } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { Auth } from '../../core/services/auth';
 import { CitasService } from '../../core/services/citas.service';
@@ -23,6 +23,7 @@ describe('Agenda', () => {
   let getPersonas: ReturnType<typeof vi.fn>;
   let getPacientes: ReturnType<typeof vi.fn>;
   let roles: string[];
+  let routeData: { seccion: 'agenda' | 'historial' };
   let agendaResponse: Subject<{
     cantidad: number;
     resultados: Array<{
@@ -40,6 +41,7 @@ describe('Agenda', () => {
   }>;
 
   beforeEach(async () => {
+    routeData = { seccion: 'agenda' };
     agendaResponse = new Subject();
     getAgendaMedico = vi.fn(() => agendaResponse.asObservable());
     getFechasAgenda = vi.fn((requestedMonth: string) => of({
@@ -83,6 +85,7 @@ describe('Agenda', () => {
       imports: [Agenda],
       providers: [
         provideRouter([]),
+        { provide: ActivatedRoute, useValue: { snapshot: { data: routeData } } },
         { provide: Auth, useValue: { roles: () => roles, hasAnyRole: (allowed: string[]) => roles.some((role) => allowed.includes(role)) } },
         {
           provide: CitasService,
@@ -129,42 +132,18 @@ describe('Agenda', () => {
     expect(component.feedback()).toContain('Se encontraron 1 citas');
   });
 
-  it('ignores stale admin calendar dates after switching sections', async () => {
+  it('requests admin calendar dates for the history route', async () => {
     const month = `${component.calendarMonth.getFullYear()}-${String(component.calendarMonth.getMonth() + 1).padStart(2, '0')}`;
-    const agendaDate = `${month}-10`;
-    const historyDate = `${month}-20`;
-    const historyDates = new Subject<{ mes: string; fechas: string[] }>();
-    getFechasAgenda
-      .mockReturnValueOnce(of({ mes: month, fechas: [agendaDate] }))
-      .mockReturnValueOnce(historyDates.asObservable())
-      .mockReturnValueOnce(of({ mes: month, fechas: [agendaDate] }));
-
     roles = ['ADMIN'];
+    routeData.seccion = 'historial';
     fixture.destroy();
     fixture = TestBed.createComponent(Agenda);
     component = fixture.componentInstance;
     fixture.detectChanges();
     await fixture.whenStable();
 
-    expect(component.availableAppointmentDates().has(agendaDate)).toBe(true);
-
-    const historyTab = fixture.nativeElement.querySelector(
-      'nav[aria-label="Sección de citas"] button:nth-child(2)',
-    ) as HTMLButtonElement;
-    const agendaTab = fixture.nativeElement.querySelector(
-      'nav[aria-label="Sección de citas"] button:nth-child(1)',
-    ) as HTMLButtonElement;
-    historyTab.click();
-    fixture.detectChanges();
-    agendaTab.click();
-    fixture.detectChanges();
-
-    historyDates.next({ mes: month, fechas: [historyDate] });
-    fixture.detectChanges();
-
-    expect(component.seccion()).toBe('agenda');
-    expect(component.availableAppointmentDates().has(agendaDate)).toBe(true);
-    expect(component.availableAppointmentDates().has(historyDate)).toBe(false);
+    expect(component.seccion()).toBe('historial');
+    expect(getFechasAgenda).toHaveBeenLastCalledWith(month, undefined, 'historial');
   });
 
   it('paginates appointments without moving beyond either end', () => {
@@ -211,12 +190,7 @@ describe('Agenda', () => {
 
   it('renders NO_ASISTIDA as NO ASISTIDA in the staff history table', async () => {
     roles = ['AGENDADOR'];
-    fixture.destroy();
-    fixture = TestBed.createComponent(Agenda);
-    component = fixture.componentInstance;
-    fixture.detectChanges();
-    await fixture.whenStable();
-
+    routeData.seccion = 'historial';
     getAgenda.mockReturnValue(of({
       cantidad: 1,
       resultados: [{
@@ -227,9 +201,9 @@ describe('Agenda', () => {
         estado: 'NO_ASISTIDA',
       }],
     }));
-    fixture.nativeElement.querySelector(
-      'nav[aria-label="Sección de citas"] button:nth-child(2)',
-    ).click();
+    fixture.destroy();
+    fixture = TestBed.createComponent(Agenda);
+    component = fixture.componentInstance;
     fixture.detectChanges();
     await fixture.whenStable();
 
@@ -339,8 +313,9 @@ describe('Agenda', () => {
     downloadClick.mockRestore();
   });
 
-  it('reloads the scheduler agenda and calendar when changing section', async () => {
+  it('requests scheduler appointments and calendar for the history route', async () => {
     roles = ['AGENDADOR'];
+    routeData.seccion = 'historial';
     fixture.destroy();
     fixture = TestBed.createComponent(Agenda);
     component = fixture.componentInstance;
@@ -348,16 +323,7 @@ describe('Agenda', () => {
     await fixture.whenStable();
 
     const month = `${component.calendarMonth.getFullYear()}-${String(component.calendarMonth.getMonth() + 1).padStart(2, '0')}`;
-    component.selectedDate = `${month}-12`;
-    const historyTab = fixture.nativeElement.querySelector(
-      'nav[aria-label="Sección de citas"] button:nth-child(2)',
-    ) as HTMLButtonElement;
-    historyTab.click();
-    fixture.detectChanges();
-
     expect(component.seccion()).toBe('historial');
-    expect(component.selectedDate).toBe('');
-    expect(historyTab.getAttribute('aria-pressed')).toBe('true');
     expect(getFechasAgenda).toHaveBeenLastCalledWith(month, undefined, 'historial');
     expect(getAgenda).toHaveBeenLastCalledWith(undefined, undefined, 'historial');
   });
@@ -400,6 +366,7 @@ describe('Agenda', () => {
       .mockReturnValueOnce(of({ cantidad: 1, resultados: [appointment] }))
       .mockReturnValueOnce(of({ cantidad: 1, resultados: [attendedAppointment] }));
 
+    routeData.seccion = 'agenda';
     fixture.destroy();
     fixture = TestBed.createComponent(Agenda);
     component = fixture.componentInstance;
@@ -417,10 +384,10 @@ describe('Agenda', () => {
     expect(component.appointments()).toEqual([]);
     expect(fixture.nativeElement.querySelector('.appointment-row')).toBeNull();
 
-    const historyTab = fixture.nativeElement.querySelector(
-      'nav[aria-label="Sección de citas"] button:nth-child(2)',
-    ) as HTMLButtonElement;
-    historyTab.click();
+    routeData.seccion = 'historial';
+    fixture.destroy();
+    fixture = TestBed.createComponent(Agenda);
+    component = fixture.componentInstance;
     fixture.detectChanges();
     await fixture.whenStable();
 
