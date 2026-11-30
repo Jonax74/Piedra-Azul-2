@@ -1,0 +1,31 @@
+{
+  "realm": "piedrazul",
+  "enabled": true,
+  "loginTheme": "piedrazul",
+  "internationalizationEnabled": true,
+  "supportedLocales": ["es"],
+  "defaultLocale": "es",
+  "roles": {
+    "realm": [
+      { "name": "ADMIN" },
+      { "name": "AGENDADOR" },
+      { "name": "MEDICO" },
+      { "name": "PACIENTE" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "piedrazul-frontend",
+      "name": "Piedrazul Frontend",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["${FRONTEND_URL}/*"],
+      "webOrigins": ["${FRONTEND_URL}"],
+      "attributes": {
+        "post.logout.redirect.uris": "+"
+      }
+    }
+  ]
+}

@@ -11,6 +11,43 @@ const browserDistFolder = join(import.meta.dirname, '../browser');
 
 const app = express();
 const angularApp = new AngularNodeAppEngine();
+//* Cambiar CSP implica también actualizar en angular.json en "serve" > "options" > "headers"
+// Orígenes permitidos para conectarse (API y Keycloak). Vienen del entorno para no
+// dejar dominios escritos en el código. Valores por defecto: desarrollo local.
+const connectOrigins =
+  process.env['CSP_CONNECT_ORIGINS'] ?? 'http://localhost:8000 http://localhost:8080';
+const frameOrigins = process.env['CSP_FRAME_ORIGINS'] ?? 'http://localhost:8080';
+
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  "base-uri 'self'",
+  "object-src 'none'",
+  "frame-ancestors 'self'",
+  "form-action 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: blob:",
+  `connect-src 'self' ${connectOrigins}`,
+  `frame-src 'self' ${frameOrigins}`,
+].join('; ');
+
+app.use((_req, res, next) => {
+  res.setHeader('Content-Security-Policy', contentSecurityPolicy);
+
+  if (process.env['HTTPS_BEHIND_PROXY']?.toLowerCase() === 'true') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+  }
+
+  next();
+});
+
+/**
+ * Endpoint de salud para el orquestador/healthcheck. Sin dependencias externas.
+ */
+app.get('/healthz', (_req, res) => {
+  res.status(200).json({ status: 'ok' });
+});
 
 /**
  * Example Express Rest API endpoints can be defined here.

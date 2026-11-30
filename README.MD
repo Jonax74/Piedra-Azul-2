@@ -104,8 +104,9 @@ desarrollo local; no reutilices estas credenciales en otros entornos.
   Ahí se definen `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`,
   `KEYCLOAK_DB`, `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD`,
   `POSTGRES_PORT`, `KEYCLOAK_PORT`, `DJANGO_DEBUG`, `DJANGO_SECRET_KEY` y
-  `DJANGO_ALLOWED_HOSTS`. La plantilla `.env.example` contiene valores locales
-  de ejemplo; no son credenciales seguras ni deben usarse en producción.
+  `DJANGO_ALLOWED_HOSTS`, además de los indicadores de proxy HTTPS. La plantilla
+  `.env.example` contiene valores locales de ejemplo; no son credenciales seguras
+  ni deben usarse en producción.
 - `POSTGRES_PORT` y `KEYCLOAK_PORT` cambian los puertos publicados en el equipo.
   Los puertos de Django (`8000`) y Angular (`4200`) están definidos en
   `docker-compose.yml`; si se cambian, también hay que revisar las URLs que usa
@@ -125,6 +126,11 @@ desarrollo local; no reutilices estas credenciales en otros entornos.
 - Este Compose está preparado para desarrollo: usa `start-dev` de Keycloak,
   `runserver` de Django y el servidor de desarrollo de Angular. No lo expongas
   como configuración de producción.
+- `DJANGO_BEHIND_PROXY=True` y `HTTPS_BEHIND_PROXY=True` habilitan el tratamiento
+  de HTTPS detrás de un proxy/ingress; úsalos solo cuando el proxy termine TLS y
+  reenvíe correctamente el protocolo. HSTS se envía únicamente en esa
+  configuración (y Django requiere además `DJANGO_DEBUG=False`). Déjalos en
+  `False` para el entorno local HTTP.
 - Si se agregan servicios, dependencias o variables necesarias para desarrollar,
   documenta y versiona sus archivos de configuración de ejemplo para que todos
   puedan reproducir el entorno.
@@ -144,6 +150,116 @@ sincroniza sus IDs con PostgreSQL y deja la contrasena de prueba en
 Las cuentas `medico.carlos` y `paciente.ana` quedan vinculadas a sus personas
 correspondientes. La vinculacion tambien puede hacerse al crear o editar un
 paciente o medico usando el campo opcional `usuario_id` en la API.
+
+Para producción, primero crea las filas de PostgreSQL con el comando Django y
+luego ejecuta el script que crea las cuentas de Keycloak y vincula sus IDs:
+
+```powershell
+docker compose --env-file .env.prod -f docker-compose.prod.yml exec -T backend python manage.py seed_demo_data
+.\scripts\provision-demo-users.prod.ps1 -Password "<contraseña segura>"
+```
+
+`seed_demo_data` se puede ejecutar de nuevo sin duplicar registros y conserva
+cualquier `keycloak_user_id` ya vinculado. Usa una contraseña segura y no la
+reutilices en otros entornos.
+
+## Preparar OWASP ZAP
+
+Usar solo el entorno local de pruebas; no ejecutar un escaneo activo contra
+produccion. La base `piedra_db` ya contiene datos de prueba. Desde PowerShell,
+con Docker Compose iniciado, prepara las cuentas aisladas para ZAP:
+
+```powershell
+.\scripts\prepare-zap-test.ps1
+```
+
+El script crea o actualiza solo las cuentas `paciente1`, `paciente2`,
+`agendador1` y `admin1` en el realm `piedrazul`, las vincula con roles y datos
+locales sintéticos, valida el esquema OpenAPI y respalda `piedra_db` y
+`keycloak_db` en `backups/zap/` antes del escaneo. La contraseña local por
+defecto es `Piedrazul123!`; puedes pasar otra con `-Password`. No reutilices
+esas cuentas o contraseñas en otros entornos.
+
+En ZAP, importa `http://localhost:8000/api/schema/` con la opción de importar
+OpenAPI y configura el Context para incluir `http://localhost:4200` y
+`http://localhost:8000`. El esquema declara autenticación Bearer; para recorrer
+endpoints protegidos configura en ZAP la autenticación/token de cada cuenta de
+prueba. No incluyas `http://localhost:8080` (Keycloak) en este escaneo salvo que
+también quieras evaluar el proveedor de identidad: la alerta anterior de token
+anti-CSRF provenía de su formulario, no de la aplicación.
+
+Ejecuta el escaneo activo solo contra esos servicios locales y conserva los
+respaldos de PostgreSQL en `backups/zap/` hasta acabar. HSTS solo se envía en
+conexiones HTTPS; el entorno local HTTP no permite confirmar esa cabecera.
+Compruébala en un entorno HTTPS que termine TLS en el proxy configurado para
+reenviar `X-Forwarded-Proto: https`.
+
+El esquema y Swagger UI están disponibles solo con `DJANGO_DEBUG=True`:
+<http://localhost:8000/api/schema/> y <http://localhost:8000/api/docs/>.
+
+## Pruebas automatizadas
+
+El proyecto tiene pruebas unitarias para backend y frontend. En la ultima
+verificacion se ejecutaron correctamente 25 pruebas Django y 41 pruebas
+Angular distribuidas en 22 archivos.
+
+### Que cubren
+
+- **Citas y agenda (backend):** alcance de citas por paciente, permisos de
+	configuracion, generacion de franjas, dias festivos, horarios ocupados,
+	intervalos medicos y limites de la ventana de agendamiento. Las pruebas
+	estan en `backend/appointments/tests.py`.
+- **Personas y usuarios (backend):** vinculacion de usuarios con pacientes o
+	medicos, validacion de roles y sincronizacion de roles recibidos desde
+	Keycloak. Las pruebas estan en `backend/persons/tests.py` y
+	`backend/users/tests.py`.
+- **Autenticacion (backend):** manejo del encabezado Bearer, configuracion del
+	emisor, validacion del JWT y adaptacion de sus claims al usuario de DRF. Las
+	pruebas estan en `backend/config/security/tests.py`.
+- **Servicios frontend:** rutas, metodos HTTP, parametros, payloads y cache de
+	las peticiones para citas, personas, medicos, configuracion y disponibilidad.
+- **Acceso frontend:** inicializacion de autenticacion, permisos por rol y
+	envio del token Bearer en solicitudes API.
+- **Flujos de interfaz:** calendario y reserva de citas, configuracion de
+	semanas, validacion de cruces de disponibilidad, filtros y paginacion de
+	agenda, lista personal de citas, dashboard y busqueda de medicos.
+
+Las pruebas frontend reemplazan las dependencias HTTP y de autenticacion con
+dobles de prueba; no necesitan levantar Django ni Keycloak. Las pruebas JWT del
+backend simulan el cliente JWKS y la decodificacion del token, por lo que
+tampoco requieren conectarse a Keycloak. Django utiliza una base temporal para
+sus pruebas y necesita poder conectarse al PostgreSQL configurado en
+`backend/.env`.
+
+### Como ejecutarlas
+
+Desde la raiz del repositorio, en PowerShell:
+
+```powershell
+Push-Location backend
+.\venv\Scripts\python.exe manage.py test
+Pop-Location
+```
+
+Para ejecutar las pruebas del frontend:
+
+```powershell
+Push-Location frontend-app
+npm install
+npm test -- --watch=false
+Pop-Location
+```
+
+El script de frontend ejecuta Angular/Vitest con `--isolate=false`, configurado
+para evitar cierres inesperados de workers en Windows. Si solo se quieren
+ejecutar pruebas especificas, Angular acepta `--include`; por ejemplo:
+
+```powershell
+npx ng test --include=src/app/pages/agendar-cita/agendar-cita.spec.ts --watch=false
+```
+
+`common`, `notifications` y la pagina `Citas` aun no tienen logica propia
+significativa; por eso no se les atribuye cobertura de comportamiento adicional.
 
 ## Tema de inicio de sesion de Keycloak
 
@@ -167,6 +283,11 @@ Al completar el formulario, el backend crea la cuenta en Keycloak con el rol
 `PACIENTE` y registra en la base de datos su usuario, persona y perfil de
 paciente. El usuario puede iniciar sesión inmediatamente con el nombre de
 usuario y contraseña elegidos.
+
+Los usuarios con rol `AGENDADOR` también pueden registrar pacientes desde la
+navegación principal o desde **Resumen**, **Agendar cita** y **Agenda**. El
+formulario reutiliza el mismo flujo de creación de cuenta y confirma el
+resultado dentro de la aplicación.
 
 Las migraciones se aplican automáticamente cuando inicia el contenedor backend.
 También se pueden aplicar manualmente desde la raíz del proyecto:

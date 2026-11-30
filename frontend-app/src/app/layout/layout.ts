@@ -15,11 +15,14 @@ export class Layout {
   readonly navigation = [
     { label: 'Resumen', path: '/dashboard', roles: [] },
     { label: 'Agendar cita', path: '/agendar-cita', roles: ['PACIENTE', 'AGENDADOR'] },
+    { label: 'Registrar Paciente', path: '/registrar-paciente', roles: ['AGENDADOR'] },
     { label: 'Mis citas', path: '/mis-citas', roles: ['PACIENTE'] },
     { label: 'Historial de Citas', path: '/historial', roles: ['PACIENTE'] },
     { label: 'Agenda', path: '/agenda', roles: ['ADMIN', 'AGENDADOR', 'MEDICO'] },
+    { label: 'Historial', path: '/historial-citas', roles: ['ADMIN', 'AGENDADOR', 'MEDICO'] },
+    { label: 'Reporte de citas', path: '/reporte-citas', roles: ['MEDICO', 'AGENDADOR'] },
     { label: 'Médicos', path: '/medicos', roles: ['ADMIN'] },
-    { label: 'Disponibilidad', path: '/disponibilidad', roles: ['ADMIN', 'MEDICO'] },
+    { label: 'Disponibilidad', path: '/disponibilidad', roles: ['ADMIN'] },
     { label: 'Configuración', path: '/configuracion', roles: ['ADMIN'] },
   ];
 

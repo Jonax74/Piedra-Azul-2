@@ -1,11 +1,13 @@
 import csv
-from datetime import date, time
+from datetime import date, datetime, time, timedelta, timezone as datetime_timezone
 from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.test import SimpleTestCase, TestCase
+from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 from appointments.models import Cita, ConfiguracionSistema
@@ -23,6 +25,7 @@ from appointments.views import (
 	FechasDisponiblesView,
 	FechasAgendaCitasView,
 	HistorialPacienteView,
+	ReporteCitasPorMedicoView,
 )
 from persons.models import (
 	Disponibilidad,
@@ -150,6 +153,38 @@ class CitaPacienteScopeTests(TestCase):
 			context={"request": self.request},
 		)
 
+	def create_section_test_appointments(self, same_date=False):
+		estados = (
+			"PROGRAMADA",
+			"CONFIRMADA",
+			"REAGENDADA",
+			"ATENDIDA",
+			"CANCELADA",
+			"NO_ASISTIDA",
+		)
+		for offset, estado in enumerate(estados):
+			day = 5 if same_date else 5 + offset
+			hour = 15 + offset if same_date else 15
+			Cita.objects.create(
+				usuario=self.usuario,
+				paciente=self.paciente,
+				medico=self.medico,
+				fecha_hora=f"2099-01-{day:02d}T{hour:02d}:00:00Z",
+				estado=estado,
+			)
+
+	def linked_doctor_user(self):
+		keycloak_user_id = "medico-seccion-test"
+		Usuario.objects.create(
+			username="medico.seccion.test",
+			keycloak_user_id=keycloak_user_id,
+			persona=self.medico.persona,
+		)
+		return SimpleNamespace(
+			roles=["MEDICO"],
+			user_id=keycloak_user_id,
+		)
+
 	@patch("appointments.serializers.validar_cita_programable")
 	def test_patient_can_schedule_for_self(self, validar_cita):
 		serializer = self.serializer_for(self.paciente)
@@ -202,6 +237,30 @@ class CitaPacienteScopeTests(TestCase):
 		self.assertFalse(serializer.is_valid())
 		self.assertIn("estado", serializer.errors)
 
+	def test_patient_cannot_create_appointment_as_attended_or_no_show(self):
+		for estado in ("ATENDIDA", "NO_ASISTIDA"):
+			with self.subTest(estado=estado):
+				request = APIRequestFactory().post(
+					"/api/citas/",
+					{
+						"paciente": self.paciente.pk,
+						"medico": self.medico.pk,
+						"fecha_hora": "2099-01-05T10:00:00Z",
+						"estado": estado,
+					},
+					format="json",
+				)
+				force_authenticate(request, user=self.request.user)
+
+				response = CitaListCreateView.as_view()(request)
+
+				self.assertEqual(response.status_code, 400, response.data)
+				self.assertEqual(
+					str(response.data["estado"][0]),
+					"El estado inicial de una cita es PROGRAMADA.",
+				)
+				self.assertEqual(Cita.objects.count(), 0)
+
 	@patch("appointments.serializers.validar_cita_programable")
 	def test_patient_cannot_schedule_for_another_patient(self, validar_cita):
 		serializer = self.serializer_for(self.otro_paciente)
@@ -212,6 +271,244 @@ class CitaPacienteScopeTests(TestCase):
 			"Un paciente solo puede agendar citas para sí mismo.",
 			serializer.errors["non_field_errors"],
 		)
+
+	def test_patient_cannot_mark_appointment_attended_or_no_show(self):
+		for hour, estado in (
+			(10, "ATENDIDA"),
+			(11, "NO_ASISTIDA"),
+		):
+			with self.subTest(estado=estado):
+				cita = Cita.objects.create(
+					usuario=self.usuario,
+					paciente=self.paciente,
+					medico=self.medico,
+					fecha_hora=f"2099-01-05T{hour:02d}:00:00Z",
+				)
+				request = APIRequestFactory().patch(
+					f"/api/citas/{cita.pk}/",
+					{"estado": estado},
+					format="json",
+				)
+				force_authenticate(request, user=self.request.user)
+
+				response = CitaDetailView.as_view()(request, pk=cita.pk)
+
+				self.assertEqual(response.status_code, 403)
+				self.assertEqual(
+					response.data["detail"],
+					"No tiene permisos para realizar esta acción",
+				)
+				cita.refresh_from_db()
+				self.assertEqual(cita.estado, "PROGRAMADA")
+
+	def test_patient_can_update_other_fields_on_attended_appointment(self):
+		cita = Cita.objects.create(
+			usuario=self.usuario,
+			paciente=self.paciente,
+			medico=self.medico,
+			fecha_hora="2099-01-05T10:00:00Z",
+			estado="ATENDIDA",
+		)
+		request = APIRequestFactory().patch(
+			f"/api/citas/{cita.pk}/",
+			{"observacion": "Nota de seguimiento."},
+			format="json",
+		)
+		force_authenticate(request, user=self.request.user)
+
+		response = CitaDetailView.as_view()(request, pk=cita.pk)
+
+		self.assertEqual(response.status_code, 200, response.data)
+		self.assertNotIn(
+			"Solo el personal puede marcar una cita como atendida o no asistida.",
+			str(response.data),
+		)
+		cita.refresh_from_db()
+		self.assertEqual(cita.estado, "ATENDIDA")
+		self.assertEqual(cita.observacion, "Nota de seguimiento.")
+
+	def test_staff_can_mark_appointment_attended_or_no_show(self):
+		staff_user_id = "staff-estados"
+		Usuario.objects.create(
+			username="staff.estados",
+			keycloak_user_id=staff_user_id,
+		)
+		staff = SimpleNamespace(
+			user_id=staff_user_id,
+			roles=["AGENDADOR"],
+			is_authenticated=True,
+		)
+
+		for hour, estado in (
+			(10, "ATENDIDA"),
+			(11, "NO_ASISTIDA"),
+		):
+			with self.subTest(estado=estado):
+				cita = Cita.objects.create(
+					usuario=self.usuario,
+					paciente=self.paciente,
+					medico=self.medico,
+					fecha_hora=f"2099-01-05T{hour:02d}:00:00Z",
+				)
+				request = APIRequestFactory().patch(
+					f"/api/citas/{cita.pk}/",
+					{"estado": estado},
+					format="json",
+				)
+				force_authenticate(request, user=staff)
+
+				response = CitaDetailView.as_view()(request, pk=cita.pk)
+
+				self.assertEqual(response.status_code, 200, response.data)
+				cita.refresh_from_db()
+				self.assertEqual(cita.estado, estado)
+
+	def test_patient_can_still_cancel_with_a_reason(self):
+		cita = Cita.objects.create(
+			usuario=self.usuario,
+			paciente=self.paciente,
+			medico=self.medico,
+			fecha_hora="2099-01-05T10:00:00Z",
+		)
+		request = APIRequestFactory().patch(
+			f"/api/citas/{cita.pk}/",
+			{
+				"estado": "CANCELADA",
+				"motivo_cancelacion": "No puedo asistir.",
+			},
+			format="json",
+		)
+		force_authenticate(request, user=self.request.user)
+
+		response = CitaDetailView.as_view()(request, pk=cita.pk)
+
+		self.assertEqual(response.status_code, 200, response.data)
+		cita.refresh_from_db()
+		self.assertEqual(cita.estado, "CANCELADA")
+		self.assertEqual(cita.motivo_cancelacion, "No puedo asistir.")
+
+	def test_patient_can_cancel_appointment_exactly_48_hours_ahead(self):
+		now = datetime(2099, 1, 1, 10, tzinfo=datetime_timezone.utc)
+		cita = Cita.objects.create(
+			usuario=self.usuario,
+			paciente=self.paciente,
+			medico=self.medico,
+			fecha_hora=now + timedelta(hours=48),
+		)
+		request = APIRequestFactory().patch(
+			f"/api/citas/{cita.pk}/",
+			{
+				"estado": "CANCELADA",
+				"motivo_cancelacion": "No puedo asistir.",
+			},
+			format="json",
+		)
+		force_authenticate(request, user=self.request.user)
+
+		with patch("appointments.serializers.timezone.now", return_value=now):
+			response = CitaDetailView.as_view()(request, pk=cita.pk)
+
+		self.assertEqual(response.status_code, 200)
+		cita.refresh_from_db()
+		self.assertEqual(cita.estado, "CANCELADA")
+		self.assertEqual(cita.motivo_cancelacion, "No puedo asistir.")
+		self.assertEqual(
+			response.data["motivo_cancelacion"],
+			"No puedo asistir.",
+		)
+
+	def test_patient_cannot_cancel_appointment_less_than_48_hours_ahead(self):
+		now = datetime(2099, 1, 1, 10, tzinfo=datetime_timezone.utc)
+		cita = Cita.objects.create(
+			usuario=self.usuario,
+			paciente=self.paciente,
+			medico=self.medico,
+			fecha_hora=now + timedelta(hours=48) - timedelta(seconds=1),
+		)
+		request = APIRequestFactory().patch(
+			f"/api/citas/{cita.pk}/",
+			{
+				"estado": "CANCELADA",
+				"motivo_cancelacion": "No puedo asistir.",
+			},
+			format="json",
+		)
+		force_authenticate(request, user=self.request.user)
+
+		with patch("appointments.serializers.timezone.now", return_value=now):
+			response = CitaDetailView.as_view()(request, pk=cita.pk)
+
+		self.assertEqual(response.status_code, 400)
+		self.assertIn("estado", response.data)
+		cita.refresh_from_db()
+		self.assertEqual(cita.estado, "PROGRAMADA")
+
+	def test_patient_cannot_cancel_without_a_reason(self):
+		cita = Cita.objects.create(
+			usuario=self.usuario,
+			paciente=self.paciente,
+			medico=self.medico,
+			fecha_hora="2099-01-05T10:00:00Z",
+		)
+		request = APIRequestFactory().patch(
+			f"/api/citas/{cita.pk}/",
+			{"estado": "CANCELADA"},
+			format="json",
+		)
+		force_authenticate(request, user=self.request.user)
+
+		response = CitaDetailView.as_view()(request, pk=cita.pk)
+
+		self.assertEqual(response.status_code, 400)
+		self.assertIn("motivo_cancelacion", response.data)
+		cita.refresh_from_db()
+		self.assertEqual(cita.estado, "PROGRAMADA")
+		self.assertIsNone(cita.motivo_cancelacion)
+
+	def test_patient_cannot_cancel_with_a_whitespace_only_reason(self):
+		cita = Cita.objects.create(
+			usuario=self.usuario,
+			paciente=self.paciente,
+			medico=self.medico,
+			fecha_hora="2099-01-05T10:00:00Z",
+		)
+		request = APIRequestFactory().patch(
+			f"/api/citas/{cita.pk}/",
+			{
+				"estado": "CANCELADA",
+				"motivo_cancelacion": "   ",
+			},
+			format="json",
+		)
+		force_authenticate(request, user=self.request.user)
+
+		response = CitaDetailView.as_view()(request, pk=cita.pk)
+
+		self.assertEqual(response.status_code, 400)
+		self.assertIn("motivo_cancelacion", response.data)
+
+	def test_patient_reason_is_trimmed_before_it_is_saved(self):
+		cita = Cita.objects.create(
+			usuario=self.usuario,
+			paciente=self.paciente,
+			medico=self.medico,
+			fecha_hora="2099-01-05T10:00:00Z",
+		)
+		request = APIRequestFactory().patch(
+			f"/api/citas/{cita.pk}/",
+			{
+				"estado": "CANCELADA",
+				"motivo_cancelacion": "  No puedo asistir.  ",
+			},
+			format="json",
+		)
+		force_authenticate(request, user=self.request.user)
+
+		response = CitaDetailView.as_view()(request, pk=cita.pk)
+
+		self.assertEqual(response.status_code, 200, response.data)
+		cita.refresh_from_db()
+		self.assertEqual(cita.motivo_cancelacion, "No puedo asistir.")
 
 	def test_cita_includes_patient_and_medico_names(self):
 		cita = Cita.objects.create(
@@ -245,7 +542,14 @@ class CitaPacienteScopeTests(TestCase):
 			)
 			request = APIRequestFactory().patch(
 				f"/api/citas/{cita.pk}/",
-				{"estado": estado},
+				{
+					"estado": estado,
+					**(
+						{"motivo_cancelacion": "No puedo asistir."}
+						if estado == "CANCELADA"
+						else {}
+					),
+				},
 				format="json",
 			)
 			force_authenticate(request, user=self.request.user)
@@ -464,6 +768,65 @@ class CitaPacienteScopeTests(TestCase):
 		self.assertEqual(response.status_code, 200)
 		self.assertEqual(response.data["cantidad"], 1)
 
+	def test_agenda_sections_filter_appointments_by_status(self):
+		estados = (
+			"PROGRAMADA",
+			"CONFIRMADA",
+			"REAGENDADA",
+			"ATENDIDA",
+			"CANCELADA",
+			"NO_ASISTIDA",
+		)
+		for offset, estado in enumerate(estados, start=5):
+			Cita.objects.create(
+				usuario=self.usuario,
+				paciente=self.paciente,
+				medico=self.medico,
+				fecha_hora=f"2099-01-{offset:02d}T10:00:00Z",
+				estado=estado,
+			)
+
+		user = SimpleNamespace(
+			roles=["AGENDADOR"],
+			user_id="agendador-test",
+		)
+		for seccion, estados_esperados in (
+			("agenda", ["PROGRAMADA", "CONFIRMADA", "REAGENDADA"]),
+			("historial", ["ATENDIDA", "CANCELADA", "NO_ASISTIDA"]),
+		):
+			request = APIRequestFactory().get(
+				"/api/citas/agenda/",
+				{"seccion": seccion},
+			)
+			force_authenticate(request, user=user)
+
+			response = AgendaCitasView.as_view()(request)
+
+			self.assertEqual(response.status_code, 200)
+			self.assertEqual(
+				[appointment["estado"] for appointment in response.data["resultados"]],
+				estados_esperados,
+			)
+			self.assertEqual(response.data["cantidad"], len(estados_esperados))
+
+	def test_agenda_rejects_invalid_section(self):
+		request = APIRequestFactory().get(
+			"/api/citas/agenda/",
+			{"seccion": "otra"},
+		)
+		force_authenticate(
+			request,
+			user=SimpleNamespace(
+				roles=["AGENDADOR"],
+				user_id="agendador-test",
+			),
+		)
+
+		response = AgendaCitasView.as_view()(request)
+
+		self.assertEqual(response.status_code, 400)
+		self.assertIn("seccion", response.data["detail"])
+
 	def test_scheduler_can_search_patient_by_document_and_get_all_appointments(self):
 		Cita.objects.create(
 			usuario=self.usuario,
@@ -505,6 +868,17 @@ class CitaPacienteScopeTests(TestCase):
 		user = SimpleNamespace(roles=["AGENDADOR"], user_id="agendador-test")
 		factory = APIRequestFactory()
 
+		for documento in ("", "   "):
+			with self.subTest(documento=documento):
+				request = factory.get(
+					"/api/citas/agenda/paciente/",
+					{"cedula": documento},
+				)
+				force_authenticate(request, user=user)
+				response = HistorialPacienteView.as_view()(request)
+				self.assertEqual(response.status_code, 400)
+				self.assertIn("debe contener", response.data["detail"])
+
 		request = factory.get(
 			"/api/citas/agenda/paciente/",
 			{"cedula": "abc"},
@@ -522,6 +896,23 @@ class CitaPacienteScopeTests(TestCase):
 		response = HistorialPacienteView.as_view()(request)
 		self.assertEqual(response.status_code, 404)
 		self.assertIn("No se encontró", response.data["detail"])
+
+	def test_patient_history_trims_document_and_returns_empty_history(self):
+		request = APIRequestFactory().get(
+			"/api/citas/agenda/paciente/",
+			{"cedula": " 10000001 "},
+		)
+		force_authenticate(
+			request,
+			user=SimpleNamespace(roles=["AGENDADOR"], user_id="agendador-test"),
+		)
+
+		response = HistorialPacienteView.as_view()(request)
+
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.data["paciente"]["cedula"], 10000001)
+		self.assertEqual(response.data["cantidad"], 0)
+		self.assertEqual(response.data["citas"], [])
 
 	def test_patient_cannot_search_another_patients_history(self):
 		request = APIRequestFactory().get(
@@ -620,6 +1011,44 @@ class CitaPacienteScopeTests(TestCase):
 		self.assertEqual(filtered_response.data["fechas"], ["2099-01-05"])
 		self.assertEqual(all_response.data["fechas"], ["2099-01-05", "2099-01-07"])
 
+	def test_scheduler_calendar_filters_sections_by_status(self):
+		self.create_section_test_appointments()
+		user = SimpleNamespace(roles=["AGENDADOR"], user_id="agendador-test")
+		factory = APIRequestFactory()
+		test_cases = (
+			("agenda", ["2099-01-05", "2099-01-06", "2099-01-07"]),
+			("historial", ["2099-01-08", "2099-01-09", "2099-01-10"]),
+		)
+
+		for seccion, fechas_esperadas in test_cases:
+			with self.subTest(seccion=seccion):
+				request = factory.get(
+					"/api/citas/agenda/fechas/",
+					{
+						"mes": "2099-01",
+						"medico": self.medico.pk,
+						"seccion": seccion,
+					},
+				)
+				force_authenticate(request, user=user)
+				response = FechasAgendaCitasView.as_view()(request)
+
+				self.assertEqual(response.status_code, 200)
+				self.assertEqual(response.data["fechas"], fechas_esperadas)
+
+		request = factory.get(
+			"/api/citas/agenda/fechas/",
+			{
+				"mes": "2099-01",
+				"medico": self.medico.pk,
+				"seccion": "otra",
+			},
+		)
+		force_authenticate(request, user=user)
+		response = FechasAgendaCitasView.as_view()(request)
+
+		self.assertEqual(response.status_code, 400)
+
 	def test_scheduler_can_export_selected_doctor_and_date_as_csv(self):
 		Cita.objects.create(
 			usuario=self.usuario,
@@ -661,10 +1090,101 @@ class CitaPacienteScopeTests(TestCase):
 		self.assertIn("Ana Paciente", rows[3])
 		self.assertIn("Confirmada", rows[3])
 
+	def test_scheduler_csv_filters_sections_by_status(self):
+		self.create_section_test_appointments(same_date=True)
+		user = SimpleNamespace(roles=["AGENDADOR"], user_id="agendador-test")
+		factory = APIRequestFactory()
+		test_cases = (
+			("agenda", ["Programada", "Confirmada", "Reagendada"]),
+			("historial", ["Atendida", "Cancelada", "No asistida"]),
+		)
+
+		for seccion, estados_esperados in test_cases:
+			with self.subTest(seccion=seccion):
+				request = factory.get(
+					"/api/citas/agenda/exportar/",
+					{
+						"medico": self.medico.pk,
+						"fecha": "2099-01-05",
+						"seccion": seccion,
+					},
+				)
+				force_authenticate(request, user=user)
+				response = ExportarAgendaCitasView.as_view()(request)
+				rows = list(csv.reader(
+					StringIO(response.content.decode("utf-8-sig")),
+					delimiter=";",
+				))
+
+				self.assertEqual(response.status_code, 200)
+				self.assertEqual(
+					[row[5] for row in rows[3:]],
+					estados_esperados,
+				)
+				self.assertTrue(
+					all(row[2] == "Ana Paciente" for row in rows[3:]),
+				)
+
+		request = factory.get(
+			"/api/citas/agenda/exportar/",
+			{
+				"medico": self.medico.pk,
+				"fecha": "2099-01-05",
+				"seccion": "otra",
+			},
+		)
+		force_authenticate(request, user=user)
+		response = ExportarAgendaCitasView.as_view()(request)
+
+		self.assertEqual(response.status_code, 400)
+
 	def test_scheduler_csv_export_requires_doctor_and_valid_date(self):
+		user = SimpleNamespace(roles=["AGENDADOR"], user_id="agendador-test")
+		factory = APIRequestFactory()
+		test_cases = (
+			(
+				{"fecha": "2099-01-05"},
+				400,
+				"Debes seleccionar un médico",
+			),
+			(
+				{"medico": self.medico.pk},
+				400,
+				"YYYY-MM-DD",
+			),
+			(
+				{"medico": self.medico.pk, "fecha": "no-es-fecha"},
+				400,
+				"YYYY-MM-DD",
+			),
+			(
+				{"medico": 99999, "fecha": "2099-01-05"},
+				404,
+				"no está activo",
+			),
+		)
+
+		for query, expected_status, expected_detail in test_cases:
+			with self.subTest(query=query):
+				request = factory.get("/api/citas/agenda/exportar/", query)
+				force_authenticate(request, user=user)
+				response = ExportarAgendaCitasView.as_view()(request)
+				self.assertEqual(response.status_code, expected_status)
+				self.assertIn(expected_detail, response.data["detail"])
+
+	def test_scheduler_csv_escapes_spreadsheet_formulas_in_patient_fields(self):
+		self.persona_paciente.primer_nombre = "=HYPERLINK(\"https://example.test\")"
+		self.persona_paciente.telefono = "+1-555-0100"
+		self.persona_paciente.save(update_fields=["primer_nombre", "telefono"])
+		Cita.objects.create(
+			usuario=self.usuario,
+			paciente=self.paciente,
+			medico=self.medico,
+			fecha_hora="2099-01-05T15:00:00Z",
+		)
 		request = APIRequestFactory().get(
 			"/api/citas/agenda/exportar/",
-			{"medico": self.medico.pk, "fecha": "no-es-fecha"},
+			{"medico": self.medico.pk, "fecha": "2099-01-05"},
 		)
 		force_authenticate(
 			request,
@@ -672,9 +1192,17 @@ class CitaPacienteScopeTests(TestCase):
 		)
 
 		response = ExportarAgendaCitasView.as_view()(request)
+		rows = list(csv.reader(
+			StringIO(response.content.decode("utf-8-sig")),
+			delimiter=";",
+		))
 
-		self.assertEqual(response.status_code, 400)
-		self.assertIn("YYYY-MM-DD", response.data["detail"])
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(
+			rows[3][2],
+			'\'=HYPERLINK("https://example.test") Paciente',
+		)
+		self.assertEqual(rows[3][4], "'+1-555-0100")
 
 	def test_patient_sees_appointment_created_by_scheduler(self):
 		scheduler = Usuario.objects.create(
@@ -744,6 +1272,46 @@ class CitaPacienteScopeTests(TestCase):
 		self.assertEqual(response.status_code, 200)
 		self.assertEqual(response.data["cantidad"], 1)
 		self.assertEqual(response.data["resultados"][0]["id"], own_appointment.id)
+
+	def test_doctor_agenda_filters_sections_by_status(self):
+		self.create_section_test_appointments()
+		doctor_user = self.linked_doctor_user()
+		factory = APIRequestFactory()
+		test_cases = (
+			("agenda", ["PROGRAMADA", "CONFIRMADA", "REAGENDADA"]),
+			("historial", ["ATENDIDA", "CANCELADA", "NO_ASISTIDA"]),
+		)
+
+		for seccion, estados_esperados in test_cases:
+			with self.subTest(seccion=seccion):
+				request = factory.get(
+					"/api/citas/medico/agenda/",
+					{"seccion": seccion},
+				)
+				force_authenticate(request, user=doctor_user)
+				response = AgendaMedicoView.as_view()(request)
+
+				self.assertEqual(response.status_code, 200)
+				self.assertEqual(
+					[
+						cita["estado"]
+						for cita in response.data["resultados"]
+					],
+					estados_esperados,
+				)
+				self.assertEqual(
+					response.data["cantidad"],
+					len(estados_esperados),
+				)
+
+		request = factory.get(
+			"/api/citas/medico/agenda/",
+			{"seccion": "otra"},
+		)
+		force_authenticate(request, user=doctor_user)
+		response = AgendaMedicoView.as_view()(request)
+
+		self.assertEqual(response.status_code, 400)
 
 	def test_doctor_agenda_rejects_invalid_date(self):
 		request = APIRequestFactory().get(
@@ -930,6 +1498,46 @@ class CitaPacienteScopeTests(TestCase):
 		self.assertIn("Ana Paciente", rows[3])
 		self.assertNotIn("Laura Paciente", rows[3])
 
+	def test_doctor_csv_filters_sections_by_status(self):
+		self.create_section_test_appointments(same_date=True)
+		doctor_user = self.linked_doctor_user()
+		factory = APIRequestFactory()
+		test_cases = (
+			("agenda", ["Programada", "Confirmada", "Reagendada"]),
+			("historial", ["Atendida", "Cancelada", "No asistida"]),
+		)
+
+		for seccion, estados_esperados in test_cases:
+			with self.subTest(seccion=seccion):
+				request = factory.get(
+					"/api/citas/medico/agenda/exportar/",
+					{"fecha": "2099-01-05", "seccion": seccion},
+				)
+				force_authenticate(request, user=doctor_user)
+				response = ExportarAgendaMedicoView.as_view()(request)
+				rows = list(csv.reader(
+					StringIO(response.content.decode("utf-8-sig")),
+					delimiter=";",
+				))
+
+				self.assertEqual(response.status_code, 200)
+				self.assertEqual(
+					[row[5] for row in rows[3:]],
+					estados_esperados,
+				)
+				self.assertTrue(
+					all(row[2] == "Ana Paciente" for row in rows[3:]),
+				)
+
+		request = factory.get(
+			"/api/citas/medico/agenda/exportar/",
+			{"fecha": "2099-01-05", "seccion": "otra"},
+		)
+		force_authenticate(request, user=doctor_user)
+		response = ExportarAgendaMedicoView.as_view()(request)
+
+		self.assertEqual(response.status_code, 400)
+
 	def test_doctor_export_requires_linked_profile_and_valid_date(self):
 		request = APIRequestFactory().get(
 			"/api/citas/medico/agenda/exportar/",
@@ -1031,3 +1639,258 @@ class ConfiguracionSistemaPermissionTests(TestCase):
 
 		self.assertEqual(response.status_code, 200)
 		self.assertEqual(self.configuracion.semanas_agendamiento, 12)
+
+
+class ReporteCitasPorMedicoTests(TestCase):
+	def setUp(self):
+		self.anio = timezone.localdate().year - 1
+		persona_paciente = Persona.objects.create(
+			primer_nombre="Paciente",
+			primer_apellido="Reporte",
+			genero="OTRO",
+			fecha_nacimiento=date(1990, 1, 1),
+			telefono="3000000000",
+			dni=70000001,
+		)
+		self.paciente = Paciente.objects.create(persona=persona_paciente)
+		self.usuario = Usuario.objects.create(
+			username="paciente.reporte",
+			keycloak_user_id="paciente-reporte",
+			persona=persona_paciente,
+		)
+		self.medico = self.crear_profesional(
+			"medico.reporte",
+			"medico-reporte",
+			"MEDICO",
+			90000001,
+		)
+		self.otro_medico = self.crear_profesional(
+			"terapista.reporte",
+			"terapista-reporte",
+			"TERAPISTA",
+			90000002,
+		)
+
+	def crear_profesional(self, username, user_id, tipo, dni):
+		persona = Persona.objects.create(
+			primer_nombre=username.split(".")[0].capitalize(),
+			primer_apellido="Reporte",
+			genero="OTRO",
+			fecha_nacimiento=date(1985, 1, 1),
+			telefono="3000000001",
+			dni=dni,
+		)
+		medico = Medico.objects.create(
+			persona=persona,
+			tipo_profesional=tipo,
+		)
+		Usuario.objects.create(
+			username=username,
+			keycloak_user_id=user_id,
+			persona=persona,
+		)
+		return medico
+
+	def crear_cita(self, medico, estado, mes=1, dia=None):
+		dia = dia or Cita.objects.count() + 1
+		return Cita.objects.create(
+			usuario=self.usuario,
+			paciente=self.paciente,
+			medico=medico,
+			fecha_hora=datetime(
+				self.anio,
+				mes,
+				dia,
+				15,
+				tzinfo=datetime_timezone.utc,
+			),
+			estado=estado,
+		)
+
+	def consultar_reporte(self, roles, user_id=None, params=None):
+		request = APIRequestFactory().get(
+			"/api/reportes/citas/por-medico/",
+			{"anio": self.anio} if params is None else params,
+		)
+		force_authenticate(
+			request,
+			user=SimpleNamespace(roles=roles, user_id=user_id),
+		)
+		return ReporteCitasPorMedicoView.as_view()(request)
+
+	def test_scheduler_report_counts_all_states_and_returns_zero_filled_months(self):
+		estados = [estado for estado, _ in Cita.ESTADO_CHOICES]
+		for dia, estado in enumerate(estados, start=1):
+			self.crear_cita(self.medico, estado, mes=1, dia=dia)
+		self.crear_cita(self.otro_medico, "ATENDIDA", mes=12, dia=20)
+
+		response = self.consultar_reporte(["AGENDADOR"])
+
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.data["anio"], self.anio)
+		self.assertEqual(response.data["meses"], list(range(1, 13)))
+		self.assertEqual(response.data["cantidad_total"], 7)
+		self.assertEqual(len(response.data["resultados"]), 2 * 12 * 6)
+		self.assertEqual(
+			{
+				resultado["estado"]: resultado["cantidad"]
+				for resultado in response.data["resultados"]
+				if resultado["medico_id"] == self.medico.pk
+				and resultado["mes"] == 1
+			},
+			{estado: 1 for estado in estados},
+		)
+		self.assertEqual(
+			{
+				resultado["cantidad"]
+				for resultado in response.data["resultados"]
+				if resultado["medico_id"] == self.medico.pk
+				and resultado["mes"] == 2
+			},
+			{0},
+		)
+
+	def test_scheduler_can_filter_report_by_professional(self):
+		self.crear_cita(self.medico, "PROGRAMADA")
+		self.crear_cita(self.otro_medico, "ATENDIDA", mes=2, dia=20)
+
+		response = self.consultar_reporte(
+			["AGENDADOR"],
+			params={
+				"anio": self.anio,
+				"medico": self.otro_medico.pk,
+			},
+		)
+
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.data["cantidad_total"], 1)
+		self.assertEqual(
+			[
+				profesional["medico_id"]
+				for profesional in response.data["profesionales"]
+			],
+			[self.otro_medico.pk],
+		)
+
+	def test_doctor_only_gets_own_report_even_when_other_id_is_requested(self):
+		self.crear_cita(self.medico, "PROGRAMADA")
+		self.crear_cita(self.otro_medico, "ATENDIDA", mes=2, dia=20)
+
+		response = self.consultar_reporte(
+			["MEDICO"],
+			user_id="medico-reporte",
+			params={
+				"anio": self.anio,
+				"medico": self.otro_medico.pk,
+			},
+		)
+
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.data["cantidad_total"], 1)
+		self.assertEqual(
+			[
+				profesional["medico_id"]
+				for profesional in response.data["profesionales"]
+			],
+			[self.medico.pk],
+		)
+
+	def test_report_uses_bogota_year_boundaries(self):
+		Cita.objects.create(
+			usuario=self.usuario,
+			paciente=self.paciente,
+			medico=self.medico,
+			fecha_hora=datetime(
+				self.anio + 1,
+				1,
+				1,
+				4,
+				59,
+				tzinfo=datetime_timezone.utc,
+			),
+			estado="ATENDIDA",
+		)
+		Cita.objects.create(
+			usuario=self.usuario,
+			paciente=self.paciente,
+			medico=self.medico,
+			fecha_hora=datetime(
+				self.anio + 1,
+				1,
+				1,
+				5,
+				0,
+				tzinfo=datetime_timezone.utc,
+			),
+			estado="CANCELADA",
+		)
+
+		response = self.consultar_reporte(
+			["AGENDADOR"],
+			params={"anio": self.anio},
+		)
+
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.data["cantidad_total"], 1)
+		self.assertEqual(
+			[
+				resultado["cantidad"]
+				for resultado in response.data["resultados"]
+				if resultado["medico_id"] == self.medico.pk
+				and resultado["mes"] == 12
+				and resultado["estado"] == "ATENDIDA"
+			],
+			[1],
+		)
+		self.assertEqual(
+			[
+				resultado["cantidad"]
+				for resultado in response.data["resultados"]
+				if resultado["medico_id"] == self.medico.pk
+				and resultado["mes"] == 1
+				and resultado["estado"] == "CANCELADA"
+			],
+			[0],
+		)
+
+	def test_report_rejects_missing_invalid_and_future_years(self):
+		for params in (
+			{},
+			{"anio": "abc"},
+			{"anio": timezone.localdate().year + 1},
+		):
+			with self.subTest(params=params):
+				response = self.consultar_reporte(["AGENDADOR"], params=params)
+				self.assertEqual(response.status_code, 400)
+
+	def test_scheduler_report_rejects_invalid_or_unknown_professional(self):
+		for medico_id, expected_status in (
+			("no-es-numero", 400),
+			(999999, 404),
+		):
+			with self.subTest(medico_id=medico_id):
+				response = self.consultar_reporte(
+					["AGENDADOR"],
+					params={"anio": self.anio, "medico": medico_id},
+				)
+				self.assertEqual(response.status_code, expected_status)
+
+	def test_doctor_without_linked_profile_gets_not_found(self):
+		response = self.consultar_reporte(
+			["MEDICO"],
+			user_id="medico-no-vinculado",
+		)
+
+		self.assertEqual(response.status_code, 404)
+		self.assertIn("vinculada a un perfil médico", response.data["detail"])
+
+	def test_other_roles_cannot_access_report(self):
+		response = self.consultar_reporte(["PACIENTE"])
+
+		self.assertEqual(response.status_code, 403)
+
+	def test_report_endpoint_is_registered(self):
+		self.assertEqual(
+			reverse("reporte-citas-por-medico"),
+			"/api/reportes/citas/por-medico/",
+		)

@@ -1,0 +1,41 @@
+@startuml
+title Vista de desarrollo (4+1): módulos de Piedra Azul
+
+left to right direction
+skinparam linetype ortho
+skinparam shadowing false
+skinparam componentStyle rectangle
+
+package "Frontend Angular\nfrontend-app/src/app" as Frontend {
+  component "Pages\nagenda, citas, reportes,\nlogin y administración" as Pages
+  component "Core\nservicios, guards,\ninterceptors y auth" as Core
+  component "Shared\ncomponentes y modelos" as Shared
+  component "Layout\nnavegación por rol" as Layout
+}
+
+package "Backend Django REST\nbackend" as Backend {
+  component "config\nurls, settings y seguridad" as DjangoConfig
+  component "appointments\nviews, serializers,\nservices, states y models" as Appointments
+  component "persons\nviews, serializers y models" as Persons
+  component "users\nregistration, services\ny models" as Users
+  component "notifications" as Notifications
+  component "common" as Common
+}
+
+Pages --> Core : consume servicios
+Pages --> Shared : reutiliza UI y tipos
+Layout --> Core : consulta sesión y roles
+Core --> DjangoConfig : HTTP / API REST
+
+DjangoConfig --> Appointments : enruta citas y reportes
+DjangoConfig --> Persons : enruta profesionales
+DjangoConfig --> Users : enruta usuarios
+Appointments --> Persons : paciente, médico y horarios
+Appointments --> Users : cuenta que registra la cita
+Appointments --> DjangoConfig : permisos y configuración
+
+note bottom of Backend
+  Las apps Django usan el ORM para persistir
+  sus modelos en PostgreSQL.
+end note
+@enduml

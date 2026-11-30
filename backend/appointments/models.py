@@ -7,6 +7,7 @@ from users.models import Usuario
 
 
 ESTADOS_OCUPADOS = ("PROGRAMADA", "CONFIRMADA", "REAGENDADA")
+ESTADOS_HISTORIAL = ("ATENDIDA", "CANCELADA", "NO_ASISTIDA")
 
 
 class Cita(models.Model):
@@ -55,6 +56,12 @@ class Cita(models.Model):
         blank=True,
         null=True,
         db_column="observacion",
+    )
+    motivo_cancelacion = models.CharField(
+        max_length=500,
+        blank=True,
+        null=True,
+        db_column="motivo_cancelacion",
     )
 
     class Meta:

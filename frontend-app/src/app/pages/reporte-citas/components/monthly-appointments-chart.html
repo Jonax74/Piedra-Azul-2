@@ -1,0 +1,75 @@
+<section class="chart-card surface" aria-labelledby="monthly-chart-heading">
+  <div class="section-header">
+    <div>
+      <span class="eyebrow">Tendencia mensual</span>
+      <h3 id="monthly-chart-heading">Citas por mes y profesional</h3>
+    </div>
+  </div>
+
+  <ul class="chart-legend" aria-label="Leyenda de profesionales">
+    @for (professional of report.profesionales; track professional.medico_id; let index = $index) {
+      <li>
+        <span class="legend-swatch" [style.backgroundColor]="professionalColor(index)" aria-hidden="true"></span>
+        <span>{{ professional.medico }}</span>
+      </li>
+    }
+  </ul>
+
+  <div class="chart-scroll" role="region" aria-label="Gráfica mensual; desplázate horizontalmente para recorrerla">
+    <svg
+      role="img"
+      [attr.viewBox]="'0 0 ' + svgWidth + ' ' + chartHeight"
+      [attr.width]="svgWidth"
+      [attr.height]="chartHeight"
+      aria-labelledby="monthly-chart-title monthly-chart-description"
+    >
+      <title id="monthly-chart-title">Citas por mes y profesional</title>
+      <desc id="monthly-chart-description">
+        Barras agrupadas por mes. Cada color representa a un profesional y cada barra suma sus citas en todos los estados.
+      </desc>
+
+      @for (tick of axisTicks; track tick.value) {
+        <line
+          [attr.x1]="chartLeft"
+          [attr.x2]="svgWidth - chartRight"
+          [attr.y1]="tick.y"
+          [attr.y2]="tick.y"
+          class="chart-grid-line"
+          aria-hidden="true"
+        />
+        <text
+          [attr.x]="chartLeft - 9"
+          [attr.y]="tick.y + 4"
+          class="chart-axis-label"
+          text-anchor="end"
+          aria-hidden="true"
+        >{{ tick.value }}</text>
+      }
+
+      @for (bar of bars; track bar.key) {
+        <rect
+          [attr.x]="bar.x"
+          [attr.y]="bar.y"
+          [attr.width]="bar.width"
+          [attr.height]="bar.height"
+          [attr.fill]="bar.color"
+          rx="2"
+        >
+          <title>{{ bar.professional }} · {{ bar.monthLabel }}: {{ bar.count }} citas</title>
+        </rect>
+      }
+
+      @for (month of monthTicks; track month.label) {
+        <text
+          [attr.x]="month.x"
+          [attr.y]="chartHeight - 12"
+          class="chart-axis-label chart-month-label"
+          text-anchor="middle"
+          aria-hidden="true"
+        >{{ month.label }}</text>
+      }
+    </svg>
+  </div>
+
+  <p class="chart-note">Cada barra suma las citas de todos los estados para ese mes y profesional.</p>
+</section>

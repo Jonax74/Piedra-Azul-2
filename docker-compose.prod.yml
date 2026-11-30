@@ -1,0 +1,157 @@
+name: piedrazul-prod
+
+# Variables comunes del backend (las usan "backend" y "migrate").
+x-backend-env: &backend-env
+  DJANGO_DEBUG: "False"
+  DJANGO_SECRET_KEY: "${DJANGO_SECRET_KEY:?Falta DJANGO_SECRET_KEY en .env.prod}"
+  DJANGO_ALLOWED_HOSTS: "${API_HOST},127.0.0.1,localhost"
+  DJANGO_BEHIND_PROXY: "${HTTPS_BEHIND_PROXY:-False}"
+  CORS_ALLOWED_ORIGINS: "${PUBLIC_SCHEME}://${APP_HOST}"
+  CSRF_TRUSTED_ORIGINS: "${PUBLIC_SCHEME}://${API_HOST}"
+  DB_NAME: "${APP_DB_NAME}"
+  DB_USER: "${APP_DB_USER}"
+  DB_PASSWORD: "${APP_DB_PASSWORD:?Falta APP_DB_PASSWORD en .env.prod}"
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  KEYCLOAK_URL: "http://keycloak:8080"
+  KEYCLOAK_ISSUER: "${PUBLIC_SCHEME}://${AUTH_HOST}/realms/piedrazul"
+  KEYCLOAK_JWKS_URL: "http://keycloak:8080/realms/piedrazul/protocol/openid-connect/certs"
+  KEYCLOAK_ADMIN: "${KEYCLOAK_ADMIN}"
+  KEYCLOAK_ADMIN_PASSWORD: "${KEYCLOAK_ADMIN_PASSWORD:?Falta KEYCLOAK_ADMIN_PASSWORD en .env.prod}"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: "${POSTGRES_ADMIN_USER}"
+      POSTGRES_PASSWORD: "${POSTGRES_ADMIN_PASSWORD:?Falta POSTGRES_ADMIN_PASSWORD en .env.prod}"
+      POSTGRES_DB: postgres
+      APP_DB_NAME: "${APP_DB_NAME}"
+      APP_DB_USER: "${APP_DB_USER}"
+      APP_DB_PASSWORD: "${APP_DB_PASSWORD}"
+      KEYCLOAK_DB_NAME: "${KEYCLOAK_DB_NAME}"
+      KEYCLOAK_DB_USER: "${KEYCLOAK_DB_USER}"
+      KEYCLOAK_DB_PASSWORD: "${KEYCLOAK_DB_PASSWORD:?Falta KEYCLOAK_DB_PASSWORD en .env.prod}"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init-prod.sql:/docker-entrypoint-initdb.d/init-prod.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_ADMIN_USER} -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - data
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command: start --import-realm
+    restart: unless-stopped
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: "${KEYCLOAK_ADMIN}"
+      KC_BOOTSTRAP_ADMIN_PASSWORD: "${KEYCLOAK_ADMIN_PASSWORD}"
+      KC_DB: postgres
+      KC_DB_URL: "jdbc:postgresql://postgres:5432/${KEYCLOAK_DB_NAME}"
+      KC_DB_USERNAME: "${KEYCLOAK_DB_USER}"
+      KC_DB_PASSWORD: "${KEYCLOAK_DB_PASSWORD}"
+      KC_HOSTNAME: "${PUBLIC_SCHEME}://${AUTH_HOST}"
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      # Se sustituye dentro del archivo del realm (redirectUris/webOrigins).
+      FRONTEND_URL: "${PUBLIC_SCHEME}://${APP_HOST}"
+    volumes:
+      - ./docker/keycloak/themes:/opt/keycloak/themes:ro
+      - ./docker/keycloak/realm-piedrazul.prod.json:/opt/keycloak/data/import/realm-piedrazul.json:ro
+    # Solo en el propio equipo (para scripts de administración por túnel SSH).
+    # NO queda publicado a la red ni a Internet.
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - web
+      - data
+
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prod
+    image: "${BACKEND_IMAGE:-piedrazul-backend:local}"
+    profiles: ["tools"]
+    command: python manage.py migrate --noinput
+    environment: *backend-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - data
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prod
+    image: "${BACKEND_IMAGE:-piedrazul-backend:local}"
+    restart: unless-stopped
+    environment: *backend-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    networks:
+      - web
+      - data
+
+  frontend:
+    build:
+      context: ./frontend-app
+      dockerfile: Dockerfile.prod
+      args:
+        API_URL: "${PUBLIC_SCHEME}://${API_HOST}/api"
+        KEYCLOAK_URL: "${PUBLIC_SCHEME}://${AUTH_HOST}"
+    image: "${FRONTEND_IMAGE:-piedrazul-frontend:local}"
+    restart: unless-stopped
+    environment:
+      HTTPS_BEHIND_PROXY: "${HTTPS_BEHIND_PROXY:-False}"
+      CSP_CONNECT_ORIGINS: "${PUBLIC_SCHEME}://${API_HOST} ${PUBLIC_SCHEME}://${AUTH_HOST}"
+      CSP_FRAME_ORIGINS: "${PUBLIC_SCHEME}://${AUTH_HOST}"
+      PORT: "4000"
+      NG_ALLOWED_HOSTS: "${APP_HOST}"
+    networks:
+      - web
+
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      PUBLIC_SCHEME: "${PUBLIC_SCHEME}"
+      APP_HOST: "${APP_HOST}"
+      API_HOST: "${API_HOST}"
+      AUTH_HOST: "${AUTH_HOST}"
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+      - backend
+      - keycloak
+    networks:
+      - web
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  web:
+  # Red privada: sin acceso desde ni hacia Internet. Solo aloja la base de datos.
+  data:
+    internal: true

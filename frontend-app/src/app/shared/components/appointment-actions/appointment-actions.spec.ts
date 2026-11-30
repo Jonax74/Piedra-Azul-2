@@ -1,5 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
+import { Auth } from '../../../core/services/auth';
 import { CitasService } from '../../../core/services/citas.service';
 import { ConfiguracionService } from '../../../core/services/configuracion.service';
 import { Cita } from '../../models/cita.model';
@@ -15,6 +16,7 @@ describe('AppointmentActions', () => {
     estado: 'CONFIRMADA',
   };
   const actualizarEstadoCita = vi.fn(() => of(updatedAppointment));
+  const authRoles = vi.fn(() => ['PACIENTE']);
   const getFechasDisponibles = vi.fn(() => of({
     medico: 3,
     mes: '2099-01',
@@ -35,6 +37,7 @@ describe('AppointmentActions', () => {
     getFechasDisponibles.mockClear();
     getFranjasDisponibles.mockClear();
     actualizarEstadoCita.mockClear();
+    authRoles.mockReturnValue(['PACIENTE']);
     await TestBed.configureTestingModule({
       imports: [AppointmentActions],
       providers: [
@@ -54,6 +57,10 @@ describe('AppointmentActions', () => {
               activo: true,
             })),
           },
+        },
+        {
+          provide: Auth,
+          useValue: { roles: authRoles },
         },
       ],
     }).compileComponents();
@@ -97,6 +104,87 @@ describe('AppointmentActions', () => {
     expect(actualizarEstadoCita).toHaveBeenCalledWith(12, {
       estado: 'CONFIRMADA',
     });
+
+    expect(onUpdated).toHaveBeenCalledWith(updatedAppointment);
+  });
+
+  it('explains why a patient cannot cancel within 48 hours', () => {
+    fixture.componentRef.setInput('cita', {
+      id: 12,
+      paciente: 5,
+      medico: 3,
+      fecha_hora: new Date(Date.now() + 47 * 60 * 60 * 1000).toISOString(),
+      estado: 'PROGRAMADA',
+    } satisfies Cita);
+    fixture.componentInstance.openStatusConfirmation('CANCELADA');
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('#status-title').textContent)
+      .toContain('No puedes cancelar esta cita');
+    expect(fixture.nativeElement.querySelector('.danger-button')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.dialog-actions').textContent)
+      .toContain('Entendido');
+    expect(actualizarEstadoCita).not.toHaveBeenCalled();
+  });
+
+  it('keeps staff cancellation available without requiring a reason', () => {
+    authRoles.mockReturnValue(['AGENDADOR']);
+    fixture.componentRef.setInput('cita', {
+      id: 12,
+      paciente: 5,
+      medico: 3,
+      fecha_hora: new Date(Date.now() + 47 * 60 * 60 * 1000).toISOString(),
+      estado: 'PROGRAMADA',
+    } satisfies Cita);
+    fixture.componentInstance.openStatusConfirmation('CANCELADA');
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('#status-title').textContent)
+      .toContain('Cancelar cita');
+    expect(fixture.nativeElement.querySelector('.danger-button')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('#cancellation-reason')).not.toBeNull();
+    expect((fixture.nativeElement.querySelector('.danger-button') as HTMLButtonElement).disabled)
+      .toBe(false);
+
+    (fixture.nativeElement.querySelector('.danger-button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(actualizarEstadoCita).toHaveBeenCalledWith(12, {
+      estado: 'CANCELADA',
+    });
+  });
+
+  it('requires and submits a trimmed cancellation reason for a patient', () => {
+    const onUpdated = vi.fn();
+    fixture.componentInstance.citaActualizada.subscribe(onUpdated);
+    const cancelButton = fixture.nativeElement.querySelector(
+      '[aria-label="Cancelar cita"]',
+    ) as HTMLButtonElement;
+    cancelButton.click();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.requiresCancellationReason).toBe(true);
+    const reasonInput = fixture.nativeElement.querySelector(
+      '#cancellation-reason',
+    ) as HTMLTextAreaElement;
+    const submitButton = fixture.nativeElement.querySelector(
+      '.dialog-actions .primary-button',
+    ) as HTMLButtonElement;
+
+    expect(reasonInput).not.toBeNull();
+    expect(submitButton.disabled).toBe(true);
+
+    reasonInput.value = '  No puedo asistir.  ';
+    reasonInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(submitButton.disabled).toBe(false);
+
+    submitButton.click();
+    fixture.detectChanges();
+
+    expect(actualizarEstadoCita).toHaveBeenCalledWith(12, {
+      estado: 'CANCELADA',
+      motivo_cancelacion: 'No puedo asistir.',
+    });
     expect(onUpdated).toHaveBeenCalledWith(updatedAppointment);
   });
 
@@ -115,5 +203,146 @@ describe('AppointmentActions', () => {
         fecha_hora: '2099-01-05T11:00:00-05:00',
       },
     ]);
+  });
+
+  it('offers the valid staff actions for each active appointment state', () => {
+    authRoles.mockReturnValue(['AGENDADOR']);
+    const cases: Array<{ estado: Cita['estado']; acciones: string[] }> = [
+      {
+        estado: 'PROGRAMADA',
+        acciones: ['Confirmar', 'Reagendar', 'Atendida', 'No asistida', 'Cancelar'],
+      },
+      {
+        estado: 'CONFIRMADA',
+        acciones: ['Reagendar', 'Atendida', 'No asistida', 'Cancelar'],
+      },
+      {
+        estado: 'REAGENDADA',
+        acciones: ['Confirmar', 'Reagendar', 'Atendida', 'No asistida', 'Cancelar'],
+      },
+    ];
+
+    for (const { estado, acciones } of cases) {
+      fixture.componentRef.setInput('cita', {
+        id: 12,
+        paciente: 5,
+        medico: 3,
+        fecha_hora: '2099-01-05T10:00:00-05:00',
+        estado,
+      } satisfies Cita);
+      fixture.detectChanges();
+
+      const trigger = fixture.nativeElement.querySelector(
+        '.staff-menu-trigger',
+      ) as HTMLButtonElement;
+      trigger.click();
+      fixture.detectChanges();
+
+      const renderedActions = Array.from(
+        fixture.nativeElement.querySelectorAll('[role="menuitem"]') as NodeListOf<HTMLButtonElement>,
+      ).map((button) => button.textContent.trim());
+      expect(renderedActions).toEqual(acciones);
+
+      trigger.click();
+      fixture.detectChanges();
+    }
+  });
+
+  it('does not render a staff menu for final appointment states', () => {
+    authRoles.mockReturnValue(['AGENDADOR']);
+
+    for (const estado of ['ATENDIDA', 'NO_ASISTIDA', 'CANCELADA'] as const) {
+      fixture.componentRef.setInput('cita', {
+        id: 12,
+        paciente: 5,
+        medico: 3,
+        fecha_hora: '2099-01-05T10:00:00-05:00',
+        estado,
+      } satisfies Cita);
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('.staff-menu-trigger')).toBeNull();
+      expect(fixture.nativeElement.querySelector('[role="menu"]')).toBeNull();
+    }
+  });
+
+  it('keeps the patient icon actions and does not render the staff menu', () => {
+    authRoles.mockReturnValue(['PACIENTE']);
+    fixture.componentRef.setInput('cita', {
+      id: 12,
+      paciente: 5,
+      medico: 3,
+      fecha_hora: '2099-01-05T10:00:00-05:00',
+      estado: 'PROGRAMADA',
+    } satisfies Cita);
+    fixture.detectChanges();
+
+    const buttons = fixture.nativeElement.querySelectorAll('.icon-action');
+    expect(
+      Array.from(buttons as NodeListOf<HTMLButtonElement>).map((button) =>
+        button.getAttribute('aria-label'),
+      ),
+    ).toEqual(['Confirmar cita', 'Reagendar cita', 'Cancelar cita']);
+    expect(fixture.nativeElement.querySelector('.staff-menu-trigger')).toBeNull();
+  });
+
+  it('only updates attended or no-show status after staff confirms the dialog', () => {
+    authRoles.mockReturnValue(['AGENDADOR']);
+
+    for (const [estado, actionLabel, title] of [
+      ['ATENDIDA', 'Atendida', 'Marcar cita como atendida'],
+      ['NO_ASISTIDA', 'No asistida', 'Marcar cita como no asistida'],
+    ] as const) {
+      fixture.componentRef.setInput('cita', {
+        id: 12,
+        paciente: 5,
+        medico: 3,
+        fecha_hora: '2099-01-05T10:00:00-05:00',
+        estado: 'PROGRAMADA',
+      } satisfies Cita);
+      fixture.detectChanges();
+
+      const trigger = fixture.nativeElement.querySelector(
+        '.staff-menu-trigger',
+      ) as HTMLButtonElement;
+      trigger.click();
+      fixture.detectChanges();
+      const action = Array.from(
+        fixture.nativeElement.querySelectorAll('[role="menuitem"]') as NodeListOf<HTMLButtonElement>,
+      ).find((button) => button.textContent.trim() === actionLabel);
+      expect(action).toBeDefined();
+      action?.click();
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('#status-title').textContent.trim())
+        .toBe(title);
+      expect(actualizarEstadoCita).not.toHaveBeenCalled();
+
+      const backButton = fixture.nativeElement.querySelector(
+        '.dialog-actions .secondary-button',
+      ) as HTMLButtonElement;
+      backButton.click();
+      fixture.detectChanges();
+      expect(actualizarEstadoCita).not.toHaveBeenCalled();
+
+      trigger.click();
+      fixture.detectChanges();
+      const confirmAction = Array.from(
+        fixture.nativeElement.querySelectorAll('[role="menuitem"]') as NodeListOf<HTMLButtonElement>,
+      ).find((button) => button.textContent.trim() === actionLabel);
+      confirmAction?.click();
+      fixture.detectChanges();
+      expect(actualizarEstadoCita).not.toHaveBeenCalled();
+
+      const continueButton = Array.from(
+        fixture.nativeElement.querySelectorAll('.dialog-actions .primary-button') as NodeListOf<HTMLButtonElement>,
+      ).find((button) => button.textContent.trim() === 'Sí, continuar');
+      expect(continueButton).toBeDefined();
+      continueButton?.click();
+      fixture.detectChanges();
+      expect(actualizarEstadoCita).toHaveBeenCalledOnce();
+      expect(actualizarEstadoCita).toHaveBeenCalledWith(12, { estado });
+      actualizarEstadoCita.mockClear();
+    }
   });
 });

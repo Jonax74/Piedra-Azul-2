@@ -1,6 +1,11 @@
+from datetime import timedelta
+
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils import timezone
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
 
 from appointments.models import ESTADOS_OCUPADOS, Cita, ConfiguracionSistema
 from appointments.services import validar_cita_programable
@@ -23,6 +28,7 @@ class CitaSerializer(serializers.ModelSerializer):
             "fecha_hora",
             "estado",
             "observacion",
+            "motivo_cancelacion",
             "paciente_detalle",
             "medico_detalle",
         ]
@@ -31,6 +37,7 @@ class CitaSerializer(serializers.ModelSerializer):
             "usuario",
         ]
 
+    @extend_schema_field(OpenApiTypes.OBJECT)
     def get_paciente_detalle(self, cita):
         persona = cita.paciente.persona
         return {
@@ -41,6 +48,7 @@ class CitaSerializer(serializers.ModelSerializer):
             },
         }
 
+    @extend_schema_field(OpenApiTypes.OBJECT)
     def get_medico_detalle(self, cita):
         persona = cita.medico.persona
         return {
@@ -145,6 +153,64 @@ class CitaSerializer(serializers.ModelSerializer):
             self.instance.estado if self.instance else "PROGRAMADA",
         )
         fecha_hora = attrs.get("fecha_hora")
+
+        roles = set(getattr(self.context["request"].user, "roles", []))
+        roles_ampliados = {"ADMIN", "AGENDADOR", "MEDICO"}
+        es_cancelacion = (
+            self.instance is not None
+            and self.instance.estado != "CANCELADA"
+            and estado == "CANCELADA"
+        )
+        es_paciente = (
+            "PACIENTE" in roles
+            and not roles.intersection(roles_ampliados)
+        )
+
+        if (
+            es_paciente
+            and self.instance is not None
+            and "estado" in attrs
+            and estado != self.instance.estado
+            and estado in {"ATENDIDA", "NO_ASISTIDA"}
+        ):
+            raise PermissionDenied(
+                "No tiene permisos para realizar esta acción",
+            )
+
+        if "motivo_cancelacion" in attrs and not es_cancelacion:
+            raise serializers.ValidationError(
+                {
+                    "motivo_cancelacion": (
+                        "El motivo solo se puede registrar al cancelar una cita."
+                    ),
+                },
+            )
+
+        if es_cancelacion and es_paciente:
+            motivo = attrs.get("motivo_cancelacion")
+            if not motivo or not motivo.strip():
+                raise serializers.ValidationError(
+                    {
+                        "motivo_cancelacion": (
+                            "Debes indicar el motivo de la cancelación."
+                        ),
+                    },
+                )
+            attrs["motivo_cancelacion"] = motivo.strip()
+
+        if (
+            es_cancelacion
+            and es_paciente
+            and self.instance.fecha_hora < timezone.now() + timedelta(hours=48)
+        ):
+            raise serializers.ValidationError(
+                {
+                    "estado": (
+                        "Solo puedes cancelar una cita con al menos "
+                        "48 horas de anticipación."
+                    ),
+                },
+            )
 
         if (
             self.instance is not None

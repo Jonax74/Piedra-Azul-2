@@ -1,0 +1,92 @@
+@startuml
+title Vista lógica (4+1): dominio de Piedra Azul
+
+left to right direction
+skinparam linetype ortho
+skinparam shadowing false
+skinparam classAttributeIconSize 0
+hide methods
+
+class Persona {
+  id
+  dni
+  nombres
+  apellidos
+}
+
+class Paciente
+
+class Medico {
+  tipo_profesional
+  estado
+}
+
+class Usuario {
+  username
+  estado
+  keycloak_user_id
+}
+
+class Rol {
+  nombre
+}
+
+class UsuarioRol
+
+class Cita {
+  fecha_hora
+  estado
+  motivo_cancelacion
+}
+
+class HistoriaClinica {
+  fecha_hora
+  descripcion
+}
+
+class Disponibilidad {
+  dia_semana
+  hora_inicio
+  hora_fin
+  intervalo
+}
+
+class MedicoDisponibilidad
+
+class Especialidad {
+  nombre
+}
+
+class MedicoEspecialidad
+
+class ConfiguracionSistema {
+  semanas_agendamiento
+  activo
+}
+
+class Festivo {
+  fecha
+}
+
+Persona "1" -- "0..1" Paciente : perfil
+Persona "1" -- "0..1" Medico : perfil
+Persona "1" -- "0..1" Usuario : cuenta local
+
+Usuario "1" -- "0..*" UsuarioRol
+Rol "1" -- "0..*" UsuarioRol
+
+Paciente "1" -- "0..*" Cita : paciente
+Medico "1" -- "0..*" Cita : profesional
+Usuario "1" -- "0..*" Cita : registra
+Cita "1" -- "0..1" HistoriaClinica
+
+Medico "1" -- "0..*" MedicoDisponibilidad
+Disponibilidad "1" -- "0..*" MedicoDisponibilidad
+Medico "1" -- "0..*" MedicoEspecialidad
+Especialidad "1" -- "0..*" MedicoEspecialidad
+
+note bottom of Usuario
+  La autenticación se delega a Keycloak.
+  Usuario vincula la cuenta local con la persona.
+end note
+@enduml

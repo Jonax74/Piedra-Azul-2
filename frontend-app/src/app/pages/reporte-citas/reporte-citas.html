@@ -1,0 +1,68 @@
+<div class="page-shell report-page">
+  <div class="page-heading">
+    <div>
+      <span class="eyebrow">Análisis de atención</span>
+      <h2>Reporte de citas</h2>
+      <p>Consulta la cantidad de citas por mes y profesional.</p>
+    </div>
+  </div>
+
+  <app-report-filters
+    [currentYear]="currentYear"
+    [selectedYear]="selectedYear"
+    [showProfessionalFilter]="isScheduler"
+    [selectedProfessional]="selectedProfessional"
+    [professionalOptions]="professionalOptions"
+    (yearChange)="onYearChange($event)"
+    (professionalChange)="onProfessionalChange($event)"
+  />
+
+  @if (yearError) {
+    <p class="report-error" role="alert">{{ yearError }}</p>
+  }
+
+  <section
+    class="report-results surface"
+    aria-labelledby="report-results-title"
+    aria-live="polite"
+    [attr.aria-busy]="isLoading"
+  >
+    <div class="section-header">
+      <div>
+        <span class="eyebrow">Resultados</span>
+        <h3 id="report-results-title">
+          @if (selectedYear) { Año {{ selectedYear }} } @else { Reporte anual }
+        </h3>
+      </div>
+      @if (report && report.cantidad_total > 0) {
+        <span class="count-badge">{{ report.cantidad_total }} citas</span>
+      }
+    </div>
+
+    @if (isLoading) {
+      <p class="report-message" role="status">Cargando datos del reporte…</p>
+    } @else if (error) {
+      <p class="report-message report-error" role="alert">{{ error }}</p>
+    } @else if (yearError) {
+      <p class="report-message">Corrige el año para consultar el reporte.</p>
+    } @else if (report && report.cantidad_total === 0) {
+      <div class="empty-state">
+        <span class="empty-icon" aria-hidden="true">⌕</span>
+        <strong>No hay citas registradas para este año/filtro</strong>
+        <p>Prueba con otro año o selecciona todos los profesionales.</p>
+      </div>
+    } @else if (report) {
+      <article class="report-total">
+        <span class="eyebrow">Citas registradas</span>
+        <strong>{{ report.cantidad_total }}</strong>
+        <p>{{ selectedProfessionalLabel }} · {{ report.anio }}</p>
+        <small>El total incluye todos los estados de las citas.</small>
+      </article>
+
+      <app-monthly-appointments-chart [report]="report" />
+      <app-report-details-table [report]="report" />
+    } @else {
+      <p class="report-message" role="status">Selecciona un año para consultar el reporte.</p>
+    }
+  </section>
+</div>

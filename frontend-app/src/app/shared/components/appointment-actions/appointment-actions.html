@@ -1,38 +1,90 @@
 @if (canEdit) {
-  <div class="appointment-actions" role="group" aria-label="Acciones de la cita">
-    @if (cita.estado !== 'CONFIRMADA') {
+  @if (isStaff) {
+    <div class="appointment-actions staff-actions">
       <button
-        class="icon-action confirm-action"
+        class="icon-action staff-menu-trigger"
         type="button"
-        aria-label="Confirmar cita"
-        title="Confirmar cita"
+        [attr.aria-label]="'Abrir acciones para la cita ' + cita.id"
+        [attr.aria-controls]="'appointment-actions-menu-' + cita.id"
+        aria-haspopup="menu"
+        [attr.aria-expanded]="isActionMenuOpen"
         [disabled]="isSaving || cita.id === undefined"
-        (click)="openStatusConfirmation('CONFIRMADA')"
+        (click)="toggleActionMenu()"
       >
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="5" cy="12" r="1" />
+          <circle cx="12" cy="12" r="1" />
+          <circle cx="19" cy="12" r="1" />
+        </svg>
       </button>
-    }
-    <button
-      class="icon-action reschedule-action"
-      type="button"
-      aria-label="Reagendar cita"
-      title="Reagendar cita"
-      [disabled]="isSaving || cita.id === undefined"
-      (click)="openReschedule()"
-    >
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6 4 4M4 20l4-.8L19 8a2.1 2.1 0 0 0-3-3L5 16z" /></svg>
-    </button>
-    <button
-      class="icon-action cancel-action"
-      type="button"
-      aria-label="Cancelar cita"
-      title="Cancelar cita"
-      [disabled]="isSaving || cita.id === undefined"
-      (click)="openStatusConfirmation('CANCELADA')"
-    >
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17" /></svg>
-    </button>
-  </div>
+      @if (isActionMenuOpen) {
+        <div
+          class="staff-action-menu"
+          role="menu"
+          [id]="'appointment-actions-menu-' + cita.id"
+          [attr.aria-label]="'Acciones para la cita ' + cita.id"
+        >
+          @if (cita.estado !== 'CONFIRMADA') {
+            <button type="button" role="menuitem" (click)="performStaffAction('CONFIRMADA')">
+              Confirmar
+            </button>
+          }
+          <button type="button" role="menuitem" (click)="performStaffAction('REAGENDADA')">
+            Reagendar
+          </button>
+          <button type="button" role="menuitem" (click)="performStaffAction('ATENDIDA')">
+            Atendida
+          </button>
+          <button type="button" role="menuitem" (click)="performStaffAction('NO_ASISTIDA')">
+            No asistida
+          </button>
+          <button
+            class="staff-cancel-action"
+            type="button"
+            role="menuitem"
+            (click)="performStaffAction('CANCELADA')"
+          >
+            Cancelar
+          </button>
+        </div>
+      }
+    </div>
+  } @else {
+    <div class="appointment-actions" role="group" aria-label="Acciones de la cita">
+      @if (cita.estado !== 'CONFIRMADA') {
+        <button
+          class="icon-action confirm-action"
+          type="button"
+          aria-label="Confirmar cita"
+          title="Confirmar cita"
+          [disabled]="isSaving || cita.id === undefined"
+          (click)="openStatusConfirmation('CONFIRMADA')"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>
+        </button>
+      }
+      <button
+        class="icon-action reschedule-action"
+        type="button"
+        aria-label="Reagendar cita"
+        title="Reagendar cita"
+        [disabled]="isSaving || cita.id === undefined"
+        (click)="openReschedule()"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6 4 4M4 20l4-.8L19 8a2.1 2.1 0 0 0-3-3L5 16z" /></svg>
+      </button>
+      <button
+        class="icon-action cancel-action"
+        type="button"
+        aria-label="Cancelar cita"
+        title="Cancelar cita"
+        [disabled]="isSaving || cita.id === undefined"
+        (click)="openStatusConfirmation('CANCELADA')"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17" /></svg>
+      </button>
+    </div>
+  }
 }
 
 @if (pendingStatus || isRescheduleOpen) {
@@ -111,13 +163,62 @@
           }
         </div>
       } @else {
-        <span class="eyebrow">Actualizar cita</span>
-        <h3 id="status-title">{{ pendingStatus === 'CONFIRMADA' ? 'Confirmar cita' : 'Cancelar cita' }}</h3>
-        <p>
-          {{ pendingStatus === 'CONFIRMADA'
-            ? 'La cita quedará confirmada. ¿Deseas continuar?'
-            : 'Esta acción liberará el horario para otras personas. ¿Deseas cancelar la cita?' }}
-        </p>
+        @if (cancellationBlocked) {
+          <span class="eyebrow">Plazo de cancelación vencido</span>
+          <h3 id="status-title">No puedes cancelar esta cita</h3>
+          <p>
+            Las citas deben cancelarse con al menos 48 horas de anticipación.
+            El plazo venció el: <strong>{{ cancellationDeadlineLabel() }}</strong>
+            Si necesitas ayuda, comunícate con la clínica.
+          </p>
+        } @else {
+          @if (pendingStatus === 'CANCELADA') {
+            <span class="eyebrow">Actualizar cita</span>
+            <h3 id="status-title">Cancelar cita</h3>
+            <p>Esta acción liberará el horario para otras personas. ¿Deseas cancelar la cita?</p>
+            <div class="cancellation-reason">
+              <label for="cancellation-reason">
+                Motivo de cancelación
+                @if (requiresCancellationReason) {
+                  <span class="required-marker" aria-hidden="true">*</span>
+                }
+              </label>
+              <textarea
+                id="cancellation-reason"
+                name="cancellation-reason"
+                [(ngModel)]="cancellationReason"
+                [ngModelOptions]="{ standalone: true }"
+                maxlength="500"
+                rows="4"
+                [required]="requiresCancellationReason"
+                [attr.aria-required]="requiresCancellationReason"
+                aria-describedby="cancellation-reason-hint cancellation-reason-count"
+                placeholder="Cuéntanos por qué necesitas cancelar..."
+              ></textarea>
+              <div class="cancellation-reason-meta">
+                <small id="cancellation-reason-hint">
+                  {{ requiresCancellationReason
+                    ? 'Obligatorio. Quedará registrado en la cita.'
+                    : 'Opcional para personal. Si lo indicas, quedará registrado en la cita.' }}
+                </small>
+                <small id="cancellation-reason-count">{{ cancellationReason.length }}/500</small>
+              </div>
+            </div>
+          } @else if (pendingStatus === 'CONFIRMADA') {
+            <span class="eyebrow">Actualizar cita</span>
+            <h3 id="status-title">Confirmar cita</h3>
+            <p>La cita quedará confirmada. ¿Deseas continuar?</p>
+          } @else {
+            <span class="eyebrow">Actualizar cita</span>
+            <h3 id="status-title">
+              {{ pendingStatus === 'ATENDIDA' ? 'Marcar cita como atendida' : 'Marcar cita como no asistida' }}
+            </h3>
+            <p>
+              La cita quedará {{ pendingStatus === 'ATENDIDA' ? 'atendida' : 'marcada como no asistida' }}.
+              ¿Deseas continuar?
+            </p>
+          }
+        }
       }
 
       @if (feedback) {
@@ -125,7 +226,7 @@
       }
 
       <div class="dialog-actions">
-        <button class="secondary-button" type="button" [disabled]="isSaving" (click)="closeDialog()">Volver</button>
+        <button class="secondary-button" type="button" [disabled]="isSaving" (click)="closeDialog()">{{ cancellationBlocked ? 'Entendido' : 'Volver' }}</button>
         @if (isRescheduleOpen) {
           <button
             class="primary-button"
@@ -133,14 +234,18 @@
             [disabled]="isSaving || isLoadingSlots || !selectedSlot"
             (click)="reschedule()"
           >{{ isSaving ? 'Reagendando…' : 'Guardar horario' }}</button>
-        } @else {
+        } @else if (!cancellationBlocked) {
           <button
             class="primary-button"
             [class.danger-button]="pendingStatus === 'CANCELADA'"
             type="button"
-            [disabled]="isSaving"
+            [disabled]="isSaving || (requiresCancellationReason && !cancellationReason.trim())"
             (click)="confirmStatusChange()"
-          >{{ isSaving ? 'Guardando…' : (pendingStatus === 'CONFIRMADA' ? 'Confirmar cita' : 'Sí, cancelar') }}</button>
+          >{{ isSaving ? 'Guardando…' : (pendingStatus === 'CONFIRMADA'
+            ? 'Confirmar cita'
+            : pendingStatus === 'CANCELADA'
+              ? 'Sí, cancelar'
+              : 'Sí, continuar') }}</button>
         }
       </div>
     </section>

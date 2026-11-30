@@ -1,15 +1,18 @@
 import { NgZone } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { of, Subject } from 'rxjs';
+import { ActivatedRoute, provideRouter } from '@angular/router';
+import { of, Subject, throwError } from 'rxjs';
 import { Auth } from '../../core/services/auth';
 import { CitasService } from '../../core/services/citas.service';
 import { MedicosService } from '../../core/services/medicos.service';
 import { PersonasService } from '../../core/services/personas.service';
 import { Agenda } from './agenda';
+import { Cita } from '../../shared/models/cita.model';
 
 describe('Agenda', () => {
   let component: Agenda;
   let fixture: ComponentFixture<Agenda>;
+  let citasService: { getAgenda: ReturnType<typeof vi.fn> };
   let getAgendaMedico: ReturnType<typeof vi.fn>;
   let getAgenda: ReturnType<typeof vi.fn>;
   let getFechasAgenda: ReturnType<typeof vi.fn>;
@@ -20,6 +23,7 @@ describe('Agenda', () => {
   let getPersonas: ReturnType<typeof vi.fn>;
   let getPacientes: ReturnType<typeof vi.fn>;
   let roles: string[];
+  let routeData: { seccion: 'agenda' | 'historial' };
   let agendaResponse: Subject<{
     cantidad: number;
     resultados: Array<{
@@ -37,10 +41,9 @@ describe('Agenda', () => {
   }>;
 
   beforeEach(async () => {
+    routeData = { seccion: 'agenda' };
     agendaResponse = new Subject();
     getAgendaMedico = vi.fn(() => agendaResponse.asObservable());
-    const now = new Date();
-    const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     getFechasAgenda = vi.fn((requestedMonth: string) => of({
       mes: requestedMonth,
       fechas: [`${requestedMonth}-12`],
@@ -77,10 +80,13 @@ describe('Agenda', () => {
       },
     }]));
     roles = ['MEDICO'];
+    citasService = { getAgenda };
     await TestBed.configureTestingModule({
       imports: [Agenda],
       providers: [
-        { provide: Auth, useValue: { roles: () => roles } },
+        provideRouter([]),
+        { provide: ActivatedRoute, useValue: { snapshot: { data: routeData } } },
+        { provide: Auth, useValue: { roles: () => roles, hasAnyRole: (allowed: string[]) => roles.some((role) => allowed.includes(role)) } },
         {
           provide: CitasService,
           useValue: {
@@ -103,8 +109,64 @@ describe('Agenda', () => {
     await fixture.whenStable();
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
+  it('requests the selected doctor/date filters and resets pagination', () => {
+    roles = ['ADMIN'];
+    fixture.destroy();
+    fixture = TestBed.createComponent(Agenda);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+
+    const appointment = { id: 3, paciente: 10, medico: 8, estado: 'PROGRAMADA' } as Cita;
+    citasService.getAgenda.mockReturnValue(
+      of({ cantidad: 1, resultados: [appointment] }),
+    );
+    component.currentPage = 4;
+    component.selectedProfessional = '8';
+    component.selectedDate = '2099-01-05';
+
+    component.search();
+
+    expect(citasService.getAgenda).toHaveBeenCalledWith(8, '2099-01-05', 'agenda');
+    expect(component.appointments()).toEqual([appointment]);
+    expect(component.currentPage).toBe(1);
+    expect(component.feedback()).toContain('Se encontraron 1 citas');
+  });
+
+  it('requests admin calendar dates for the history route', async () => {
+    const month = `${component.calendarMonth.getFullYear()}-${String(component.calendarMonth.getMonth() + 1).padStart(2, '0')}`;
+    roles = ['ADMIN'];
+    routeData.seccion = 'historial';
+    fixture.destroy();
+    fixture = TestBed.createComponent(Agenda);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(component.seccion()).toBe('historial');
+    expect(getFechasAgenda).toHaveBeenLastCalledWith(month, undefined, 'historial');
+  });
+
+  it('paginates appointments without moving beyond either end', () => {
+    component.appointments.set(Array.from(
+      { length: 21 },
+      (_, index) => ({ id: index + 1 }) as Cita,
+    ));
+
+    expect(component.totalPages).toBe(3);
+    expect(component.paginatedAppointments).toHaveLength(10);
+    component.previousPage();
+    expect(component.currentPage).toBe(1);
+    component.nextPage();
+    component.nextPage();
+    component.nextPage();
+    expect(component.currentPage).toBe(3);
+    expect(component.paginatedAppointments).toHaveLength(1);
+  });
+
+  it('uses appointment identifiers when patient details are absent', () => {
+    const appointment = { paciente: 10 } as Cita;
+
+    expect(component.patientName(appointment)).toBe('Paciente #10');
   });
 
   it('renders the initial agenda as soon as the request completes', async () => {
@@ -124,6 +186,32 @@ describe('Agenda', () => {
 
     expect(fixture.nativeElement.querySelectorAll('.appointment-row')).toHaveLength(1);
     expect(fixture.nativeElement.textContent).toContain('Se encontraron 1 citas');
+  });
+
+  it('renders NO_ASISTIDA as NO ASISTIDA in the staff history table', async () => {
+    roles = ['AGENDADOR'];
+    routeData.seccion = 'historial';
+    getAgenda.mockReturnValue(of({
+      cantidad: 1,
+      resultados: [{
+        id: 1,
+        paciente: 1,
+        medico: 1,
+        fecha_hora: '2026-10-12T08:00:00-05:00',
+        estado: 'NO_ASISTIDA',
+      }],
+    }));
+    fixture.destroy();
+    fixture = TestBed.createComponent(Agenda);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const status = fixture.nativeElement.querySelector(
+      '.appointment-row .status-pill',
+    ) as HTMLElement;
+    expect(status.textContent.trim()).toBe('NO ASISTIDA');
+    expect(status.textContent).not.toContain('NO_ASISTIDA');
   });
 
   it('renders the initial agenda when the request completes outside Angular', async () => {
@@ -178,7 +266,7 @@ describe('Agenda', () => {
     fixture.detectChanges();
 
     expect(component.isDoctorOnly).toBe(true);
-    expect(getAgendaMedico).toHaveBeenCalledTimes(1);
+    expect(getAgendaMedico).toHaveBeenCalledWith(undefined, 'agenda');
     expect(getMedicos).not.toHaveBeenCalled();
     expect(getPersonas).not.toHaveBeenCalled();
     expect(fixture.nativeElement.querySelector('select')).toBeNull();
@@ -220,9 +308,116 @@ describe('Agenda', () => {
         expect(this.download).toBe(`citas-valentina-pabon-${availableDate}.csv`);
       });
     component.exportAppointments();
-    expect(exportarAgendaMedico).toHaveBeenCalledWith(availableDate);
+    expect(exportarAgendaMedico).toHaveBeenCalledWith(availableDate, 'agenda');
     expect(downloadClick).toHaveBeenCalledOnce();
     downloadClick.mockRestore();
+  });
+
+  it('requests scheduler appointments and calendar for the history route', async () => {
+    roles = ['AGENDADOR'];
+    routeData.seccion = 'historial';
+    fixture.destroy();
+    fixture = TestBed.createComponent(Agenda);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const month = `${component.calendarMonth.getFullYear()}-${String(component.calendarMonth.getMonth() + 1).padStart(2, '0')}`;
+    expect(component.seccion()).toBe('historial');
+    expect(getFechasAgenda).toHaveBeenLastCalledWith(month, undefined, 'historial');
+    expect(getAgenda).toHaveBeenLastCalledWith(undefined, undefined, 'historial');
+  });
+
+  it('exports scheduler appointments using the history section', async () => {
+    roles = ['AGENDADOR'];
+    routeData.seccion = 'historial';
+    fixture.destroy();
+    fixture = TestBed.createComponent(Agenda);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const date = '2099-01-12';
+    component.selectedProfessional = '12';
+    component.selectedDate = date;
+    const downloadClick = vi.spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+
+    component.exportAppointments();
+
+    expect(exportarAgenda).toHaveBeenCalledWith(12, date, 'historial');
+    expect(downloadClick).toHaveBeenCalledOnce();
+    downloadClick.mockRestore();
+  });
+
+  it('removes an appointment when its updated state leaves the current section', async () => {
+    roles = ['AGENDADOR'];
+    fixture.destroy();
+    fixture = TestBed.createComponent(Agenda);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const appointment = {
+      id: 1,
+      paciente: 1,
+      medico: 1,
+      fecha_hora: '2026-10-12T08:00:00-05:00',
+      estado: 'PROGRAMADA',
+    };
+    component.appointments.set([appointment]);
+    component.updateAppointment({ ...appointment, estado: 'ATENDIDA' });
+
+    expect(component.appointments()).toEqual([]);
+  });
+
+  it('moves an attended appointment from Agenda into Historial', async () => {
+    roles = ['AGENDADOR'];
+    const appointment: Cita = {
+      id: 18,
+      paciente: 5,
+      medico: 3,
+      fecha_hora: '2099-01-05T10:00:00-05:00',
+      estado: 'PROGRAMADA',
+    };
+    const attendedAppointment: Cita = {
+      ...appointment,
+      estado: 'ATENDIDA',
+    };
+    getAgenda
+      .mockReturnValueOnce(of({ cantidad: 1, resultados: [appointment] }))
+      .mockReturnValueOnce(of({ cantidad: 1, resultados: [attendedAppointment] }));
+
+    routeData.seccion = 'agenda';
+    fixture.destroy();
+    fixture = TestBed.createComponent(Agenda);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(component.seccion()).toBe('agenda');
+    expect(component.appointments()).toEqual([appointment]);
+    expect(fixture.nativeElement.querySelector('.appointment-row .status-pill').textContent.trim())
+      .toBe('PROGRAMADA');
+
+    component.updateAppointment(attendedAppointment);
+    fixture.detectChanges();
+
+    expect(component.appointments()).toEqual([]);
+    expect(fixture.nativeElement.querySelector('.appointment-row')).toBeNull();
+
+    routeData.seccion = 'historial';
+    fixture.destroy();
+    fixture = TestBed.createComponent(Agenda);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(component.seccion()).toBe('historial');
+    expect(component.appointments()).toEqual([attendedAppointment]);
+    expect(fixture.nativeElement.querySelector('.appointment-row .status-pill').textContent.trim())
+      .toBe('ATENDIDA');
+    expect(getAgenda).toHaveBeenLastCalledWith(undefined, undefined, 'historial');
   });
 
   it('filters scheduler calendar by selected professional and shows CSV export only with both filters', () => {
@@ -240,12 +435,12 @@ describe('Agenda', () => {
 
     const month = `${component.calendarMonth.getFullYear()}-${String(component.calendarMonth.getMonth() + 1).padStart(2, '0')}`;
     expect(component.isSchedulerOnly).toBe(true);
-    expect(getFechasAgenda).toHaveBeenCalledWith(month, undefined);
+    expect(getFechasAgenda).toHaveBeenCalledWith(month, undefined, 'agenda');
     expect(fixture.nativeElement.querySelector('.export-button')).toBeNull();
 
     component.selectedProfessional = '12';
     component.onProfessionalChange();
-    expect(getFechasAgenda).toHaveBeenLastCalledWith(month, 12);
+    expect(getFechasAgenda).toHaveBeenLastCalledWith(month, 12, 'agenda');
     expect(component.availableAppointmentDates().has(`${month}-12`)).toBe(true);
 
     fixture.nativeElement.querySelector('.calendar-trigger').click();
@@ -256,7 +451,7 @@ describe('Agenda', () => {
     appointmentDay.click();
     fixture.detectChanges();
     expect(component.selectedDate).toBe(`${month}-12`);
-    expect(getAgenda).toHaveBeenLastCalledWith(12, `${month}-12`);
+    expect(getAgenda).toHaveBeenLastCalledWith(12, `${month}-12`, 'agenda');
     expect(fixture.nativeElement.querySelector('.export-button')).not.toBeNull();
     expect(fixture.nativeElement.textContent).toContain('Exportar CSV');
 
@@ -265,7 +460,7 @@ describe('Agenda', () => {
         expect(this.download).toBe(`citas-carlos-medico-${month}-12.csv`);
       });
     component.exportAppointments();
-    expect(exportarAgenda).toHaveBeenCalledWith(12, `${month}-12`);
+    expect(exportarAgenda).toHaveBeenCalledWith(12, `${month}-12`, 'agenda');
     expect(downloadClick).toHaveBeenCalledOnce();
   });
 
@@ -308,7 +503,7 @@ describe('Agenda', () => {
     const now = new Date();
     const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     const date = `${month}-12`;
-    expect(getFechasAgenda).toHaveBeenLastCalledWith(month, undefined);
+    expect(getFechasAgenda).toHaveBeenLastCalledWith(month, undefined, 'agenda');
     fixture.nativeElement.querySelector('[aria-label="Filtrar agenda por fecha"]').click();
     fixture.detectChanges();
     expect(
@@ -323,7 +518,7 @@ describe('Agenda', () => {
 
     expect(component.selectedDate).toBe(date);
     fixture.nativeElement.querySelector('.filter-bar .primary-button').click();
-    expect(getAgenda).toHaveBeenLastCalledWith(undefined, date);
+    expect(getAgenda).toHaveBeenLastCalledWith(undefined, date, 'agenda');
   });
 
   it('lets an agendador search a patient by ID and displays appointment history', async () => {
@@ -344,7 +539,7 @@ describe('Agenda', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[role="dialog"]')).not.toBeNull();
 
-    component.patientDocument = '10000001';
+    component.patientDocument = ' 10000001 ';
     component.searchPatientHistory();
     fixture.detectChanges();
 
@@ -352,6 +547,29 @@ describe('Agenda', () => {
     expect(fixture.nativeElement.textContent).toContain('Ana Paciente');
     expect(fixture.nativeElement.textContent).toContain('Carlos Medico');
     expect(fixture.nativeElement.textContent).toContain('Programada');
+  });
+
+  it('shows the API error when a patient cannot be found by ID', async () => {
+    roles = ['AGENDADOR'];
+    getHistorialPaciente.mockReturnValue(throwError(() => ({
+      error: { detail: 'No se encontró un paciente con esa cédula.' },
+    })));
+    fixture.destroy();
+    fixture = TestBed.createComponent(Agenda);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    component.openPatientHistory();
+    component.patientDocument = '10000001';
+    component.searchPatientHistory();
+    fixture.detectChanges();
+
+    expect(getHistorialPaciente).toHaveBeenCalledWith('10000001');
+    expect(component.isSearchingPatient()).toBe(false);
+    expect(fixture.nativeElement.textContent).toContain(
+      'No se encontró un paciente con esa cédula.',
+    );
   });
 
   it('shows a clear message when patient ID contains non-digits', async () => {

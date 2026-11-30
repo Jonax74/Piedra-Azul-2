@@ -2,16 +2,25 @@ import csv
 from datetime import datetime, time
 from io import StringIO
 
+from django.db.models import Count
+from django.db.models.functions import TruncMonth
 from django.db.models.functions import TruncDate
 from django.http import HttpResponse
 from django.utils import timezone
 from django.utils.text import slugify
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from appointments.models import Cita, ConfiguracionSistema
+from appointments.models import (
+    Cita,
+    ConfiguracionSistema,
+    ESTADOS_HISTORIAL,
+    ESTADOS_OCUPADOS,
+)
 from appointments.serializers import (
     CitaSerializer,
     ConfiguracionSistemaSerializer,
@@ -25,6 +34,7 @@ from config.security.permissions import (
     IsAdminRole,
     IsAgendadorDoctorOrAdmin,
     IsAgendadorOrAdmin,
+    IsDoctorOrScheduler,
     IsDoctorRole,
 )
 from persons.models import Medico, Paciente
@@ -184,10 +194,46 @@ class CitaDetailView(generics.RetrieveUpdateDestroyAPIView):
 class AgendaCitasView(APIView):
     permission_classes = [IsAgendadorOrAdmin]
 
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "seccion",
+                OpenApiTypes.STR,
+                OpenApiParameter.QUERY,
+                enum=["agenda", "historial"],
+                required=False,
+            ),
+            OpenApiParameter(
+                "medico",
+                OpenApiTypes.INT,
+                OpenApiParameter.QUERY,
+                required=False,
+            ),
+            OpenApiParameter(
+                "fecha",
+                OpenApiTypes.DATE,
+                OpenApiParameter.QUERY,
+                required=False,
+            ),
+        ],
+        responses={200: OpenApiTypes.OBJECT, 400: OpenApiTypes.OBJECT},
+    )
     def get(self, request):
+        seccion = request.query_params.get("seccion", "agenda")
+        if seccion not in {"agenda", "historial"}:
+            return Response(
+                {"detail": "seccion debe ser agenda o historial."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         medico_id = request.query_params.get("medico")
         fecha_texto = request.query_params.get("fecha")
 
+        estados = (
+            ESTADOS_OCUPADOS
+            if seccion == "agenda"
+            else ESTADOS_HISTORIAL
+        )
         filtros = {}
         fecha = None
 
@@ -233,6 +279,7 @@ class AgendaCitasView(APIView):
                 "usuario",
             )
             .filter(**filtros)
+            .filter(estado__in=estados)
             .order_by("fecha_hora")
         )
 
@@ -250,6 +297,21 @@ class AgendaCitasView(APIView):
 class HistorialPacienteView(APIView):
     permission_classes = [IsAgendadorDoctorOrAdmin]
 
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "cedula",
+                OpenApiTypes.STR,
+                OpenApiParameter.QUERY,
+                required=True,
+            ),
+        ],
+        responses={
+            200: OpenApiTypes.OBJECT,
+            400: OpenApiTypes.OBJECT,
+            404: OpenApiTypes.OBJECT,
+        },
+    )
     def get(self, request):
         documento = request.query_params.get("cedula", "").strip()
         if not documento.isdigit():
@@ -327,10 +389,223 @@ class HistorialPacienteView(APIView):
         )
 
 
+class ReporteCitasPorMedicoView(APIView):
+    permission_classes = [IsDoctorOrScheduler]
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "anio",
+                OpenApiTypes.INT,
+                OpenApiParameter.QUERY,
+                required=True,
+            ),
+            OpenApiParameter(
+                "medico",
+                OpenApiTypes.INT,
+                OpenApiParameter.QUERY,
+                required=False,
+            ),
+        ],
+        responses={
+            200: OpenApiTypes.OBJECT,
+            400: OpenApiTypes.OBJECT,
+            404: OpenApiTypes.OBJECT,
+        },
+    )
+    def get(self, request):
+        anio_texto = request.query_params.get("anio")
+        try:
+            anio = int(anio_texto)
+        except (TypeError, ValueError):
+            return Response(
+                {"detail": "anio es obligatorio y debe ser un año válido."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        anio_actual = timezone.localdate().year
+        if anio < 1 or anio > anio_actual:
+            return Response(
+                {"detail": "Solo se permiten el año actual y años anteriores."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        roles = set(getattr(request.user, "roles", []))
+        profesionales = Medico.objects.select_related("persona").all()
+        medico_id = request.query_params.get("medico")
+
+        if "AGENDADOR" in roles:
+            if medico_id:
+                try:
+                    medico_id = int(medico_id)
+                except ValueError:
+                    return Response(
+                        {"detail": "medico debe ser un identificador numérico."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                profesionales = profesionales.filter(pk=medico_id)
+        else:
+            user_id = getattr(request.user, "user_id", None)
+            if not user_id:
+                return Response(
+                    {"detail": "Tu cuenta no está vinculada a un perfil médico."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+            profesionales = profesionales.filter(
+                persona__usuario__keycloak_user_id=user_id,
+            )
+
+        profesionales = list(
+            profesionales.order_by(
+                "persona__primer_nombre",
+                "persona__primer_apellido",
+                "persona_id",
+            ),
+        )
+        if "AGENDADOR" in roles and medico_id and not profesionales:
+            return Response(
+                {"detail": "No se encontró el profesional solicitado."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        if "AGENDADOR" not in roles and not profesionales:
+            return Response(
+                {"detail": "Tu cuenta no está vinculada a un perfil médico."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        profesional_ids = [profesional.pk for profesional in profesionales]
+        zona_horaria = timezone.get_current_timezone()
+        inicio = timezone.make_aware(datetime(anio, 1, 1), zona_horaria)
+        fin = timezone.make_aware(datetime(anio + 1, 1, 1), zona_horaria)
+
+        conteos = (
+            Cita.objects
+            .filter(
+                medico_id__in=profesional_ids,
+                fecha_hora__gte=inicio,
+                fecha_hora__lt=fin,
+            )
+            .annotate(
+                mes_local=TruncMonth("fecha_hora", tzinfo=zona_horaria),
+            )
+            .values("mes_local", "medico_id", "estado")
+            .annotate(cantidad=Count("pk"))
+            .order_by("mes_local", "medico_id", "estado")
+        )
+        conteos_por_grupo = {
+            (
+                conteo["mes_local"].month,
+                conteo["medico_id"],
+                conteo["estado"],
+            ): conteo["cantidad"]
+            for conteo in conteos
+        }
+
+        estados = [
+            {"codigo": codigo, "nombre": nombre}
+            for codigo, nombre in Cita.ESTADO_CHOICES
+        ]
+        resultados = []
+        for profesional in profesionales:
+            persona = profesional.persona
+            nombre = " ".join(
+                filter(
+                    None,
+                    [
+                        persona.primer_nombre,
+                        persona.segundo_nombre,
+                        persona.primer_apellido,
+                        persona.segundo_apellido,
+                    ],
+                ),
+            )
+            for mes in range(1, 13):
+                for estado, _ in Cita.ESTADO_CHOICES:
+                    resultados.append(
+                        {
+                            "anio": anio,
+                            "mes": mes,
+                            "medico_id": profesional.pk,
+                            "medico": nombre,
+                            "tipo_profesional": profesional.tipo_profesional,
+                            "estado": estado,
+                            "cantidad": conteos_por_grupo.get(
+                                (mes, profesional.pk, estado),
+                                0,
+                            ),
+                        },
+                    )
+
+        return Response(
+            {
+                "anio": anio,
+                "meses": list(range(1, 13)),
+                "estados": estados,
+                "profesionales": [
+                    {
+                        "medico_id": profesional.pk,
+                        "medico": " ".join(
+                            filter(
+                                None,
+                                [
+                                    profesional.persona.primer_nombre,
+                                    profesional.persona.segundo_nombre,
+                                    profesional.persona.primer_apellido,
+                                    profesional.persona.segundo_apellido,
+                                ],
+                            ),
+                        ),
+                        "tipo_profesional": profesional.tipo_profesional,
+                    }
+                    for profesional in profesionales
+                ],
+                "cantidad_total": sum(conteos_por_grupo.values()),
+                "resultados": resultados,
+            },
+        )
+
+
 class FechasAgendaCitasView(APIView):
     permission_classes = [IsAgendadorOrAdmin]
 
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "seccion",
+                OpenApiTypes.STR,
+                OpenApiParameter.QUERY,
+                enum=["agenda", "historial"],
+                required=False,
+            ),
+            OpenApiParameter(
+                "mes",
+                OpenApiTypes.STR,
+                OpenApiParameter.QUERY,
+                description="Mes en formato YYYY-MM.",
+                required=True,
+            ),
+            OpenApiParameter(
+                "medico",
+                OpenApiTypes.INT,
+                OpenApiParameter.QUERY,
+                required=False,
+            ),
+        ],
+        responses={200: OpenApiTypes.OBJECT, 400: OpenApiTypes.OBJECT},
+    )
     def get(self, request):
+        seccion = request.query_params.get("seccion", "agenda")
+        if seccion not in {"agenda", "historial"}:
+            return Response(
+                {"detail": "seccion debe ser agenda o historial."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        estados = (
+            ESTADOS_OCUPADOS
+            if seccion == "agenda"
+            else ESTADOS_HISTORIAL
+        )
         month_text = request.query_params.get("mes", "")
         medico_id = request.query_params.get("medico")
 
@@ -371,7 +646,7 @@ class FechasAgendaCitasView(APIView):
                     zona_horaria,
                 ),
             )
-            .exclude(estado="CANCELADA")
+            .filter(estado__in=estados)
             .annotate(fecha_local=TruncDate("fecha_hora", tzinfo=zona_horaria))
             .values_list("fecha_local", flat=True)
             .distinct()
@@ -389,7 +664,47 @@ class FechasAgendaCitasView(APIView):
 class ExportarAgendaCitasView(APIView):
     permission_classes = [IsAgendadorOrAdmin]
 
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "seccion",
+                OpenApiTypes.STR,
+                OpenApiParameter.QUERY,
+                enum=["agenda", "historial"],
+                required=False,
+            ),
+            OpenApiParameter(
+                "medico",
+                OpenApiTypes.INT,
+                OpenApiParameter.QUERY,
+                required=True,
+            ),
+            OpenApiParameter(
+                "fecha",
+                OpenApiTypes.DATE,
+                OpenApiParameter.QUERY,
+                required=True,
+            ),
+        ],
+        responses={
+            (200, "text/csv"): OpenApiTypes.BINARY,
+            400: OpenApiTypes.OBJECT,
+            404: OpenApiTypes.OBJECT,
+        },
+    )
     def get(self, request):
+        seccion = request.query_params.get("seccion", "agenda")
+        if seccion not in {"agenda", "historial"}:
+            return Response(
+                {"detail": "seccion debe ser agenda o historial."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        estados = (
+            ESTADOS_OCUPADOS
+            if seccion == "agenda"
+            else ESTADOS_HISTORIAL
+        )
         medico_id = request.query_params.get("medico", "")
         fecha_texto = request.query_params.get("fecha", "")
         try:
@@ -425,7 +740,7 @@ class ExportarAgendaCitasView(APIView):
                 fecha_hora__gte=inicio,
                 fecha_hora__lte=fin,
             )
-            .exclude(estado="CANCELADA")
+            .filter(estado__in=estados)
             .order_by("fecha_hora")
         )
         medico = Medico.objects.select_related("persona").get(pk=medico_id)
@@ -435,7 +750,41 @@ class ExportarAgendaCitasView(APIView):
 class ExportarAgendaMedicoView(APIView):
     permission_classes = [IsDoctorRole]
 
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "seccion",
+                OpenApiTypes.STR,
+                OpenApiParameter.QUERY,
+                enum=["agenda", "historial"],
+                required=False,
+            ),
+            OpenApiParameter(
+                "fecha",
+                OpenApiTypes.DATE,
+                OpenApiParameter.QUERY,
+                required=True,
+            ),
+        ],
+        responses={
+            (200, "text/csv"): OpenApiTypes.BINARY,
+            400: OpenApiTypes.OBJECT,
+            404: OpenApiTypes.OBJECT,
+        },
+    )
     def get(self, request):
+        seccion = request.query_params.get("seccion", "agenda")
+        if seccion not in {"agenda", "historial"}:
+            return Response(
+                {"detail": "seccion debe ser agenda o historial."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        estados = (
+            ESTADOS_OCUPADOS
+            if seccion == "agenda"
+            else ESTADOS_HISTORIAL
+        )
         fecha_texto = request.query_params.get("fecha", "")
         try:
             fecha = datetime.strptime(fecha_texto, "%Y-%m-%d").date()
@@ -470,7 +819,7 @@ class ExportarAgendaMedicoView(APIView):
                 fecha_hora__gte=inicio,
                 fecha_hora__lte=fin,
             )
-            .exclude(estado="CANCELADA")
+            .filter(estado__in=estados)
             .order_by("fecha_hora")
         )
         return _appointment_csv_response(citas, medico, fecha)
@@ -479,7 +828,41 @@ class ExportarAgendaMedicoView(APIView):
 class AgendaMedicoView(APIView):
     permission_classes = [IsDoctorRole]
 
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "seccion",
+                OpenApiTypes.STR,
+                OpenApiParameter.QUERY,
+                enum=["agenda", "historial"],
+                required=False,
+            ),
+            OpenApiParameter(
+                "fecha",
+                OpenApiTypes.DATE,
+                OpenApiParameter.QUERY,
+                required=False,
+            ),
+        ],
+        responses={
+            200: OpenApiTypes.OBJECT,
+            400: OpenApiTypes.OBJECT,
+            404: OpenApiTypes.OBJECT,
+        },
+    )
     def get(self, request):
+        seccion = request.query_params.get("seccion", "agenda")
+        if seccion not in {"agenda", "historial"}:
+            return Response(
+                {"detail": "seccion debe ser agenda o historial."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        estados = (
+            ESTADOS_OCUPADOS
+            if seccion == "agenda"
+            else ESTADOS_HISTORIAL
+        )
         keycloak_user_id = request.user.user_id
         fecha_texto = request.query_params.get("fecha")
         filtros = {
@@ -522,6 +905,7 @@ class AgendaMedicoView(APIView):
                 "usuario",
             )
             .filter(**filtros)
+            .filter(estado__in=estados)
             .order_by("fecha_hora")
         )
 
@@ -536,6 +920,27 @@ class AgendaMedicoView(APIView):
 class FranjasDisponiblesView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "medico",
+                OpenApiTypes.INT,
+                OpenApiParameter.QUERY,
+                required=True,
+            ),
+            OpenApiParameter(
+                "fecha",
+                OpenApiTypes.DATE,
+                OpenApiParameter.QUERY,
+                required=True,
+            ),
+        ],
+        responses={
+            200: OpenApiTypes.OBJECT,
+            400: OpenApiTypes.OBJECT,
+            404: OpenApiTypes.OBJECT,
+        },
+    )
     def get(self, request):
         medico_id = request.query_params.get("medico")
         fecha_texto = request.query_params.get("fecha")
@@ -601,6 +1006,28 @@ class FranjasDisponiblesView(APIView):
 class FechasDisponiblesView(APIView):
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "medico",
+                OpenApiTypes.INT,
+                OpenApiParameter.QUERY,
+                required=True,
+            ),
+            OpenApiParameter(
+                "mes",
+                OpenApiTypes.STR,
+                OpenApiParameter.QUERY,
+                description="Mes en formato YYYY-MM.",
+                required=True,
+            ),
+        ],
+        responses={
+            200: OpenApiTypes.OBJECT,
+            400: OpenApiTypes.OBJECT,
+            404: OpenApiTypes.OBJECT,
+        },
+    )
     def get(self, request):
         medico_id = request.query_params.get("medico")
         mes_texto = request.query_params.get("mes")

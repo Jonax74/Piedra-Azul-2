@@ -1,0 +1,15 @@
+{$PUBLIC_SCHEME}://{$APP_HOST} {
+	reverse_proxy frontend:4000
+}
+
+{$PUBLIC_SCHEME}://{$API_HOST} {
+	reverse_proxy backend:8000
+}
+
+{$PUBLIC_SCHEME}://{$AUTH_HOST} {
+	# La consola de administración y el realm master no se exponen al público.
+	@admin path /admin /admin/* /realms/master /realms/master/*
+	respond @admin 403
+
+	reverse_proxy keycloak:8080
+}
