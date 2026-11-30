@@ -1,12 +1,25 @@
-from datetime import date
+from datetime import date, datetime, time, timedelta
+from io import StringIO
+from zoneinfo import ZoneInfo
 
+from django.core.exceptions import ValidationError
+from django.core.management.base import CommandError
+from django.core.management import call_command
 from django.test import TestCase
+from django.utils import timezone
 
 from rest_framework.test import APIClient
 from unittest.mock import patch
 
-from persons.models import Medico, Paciente, Persona
-from users.models import Usuario
+from appointments.models import Cita, ConfiguracionSistema
+from persons.models import (
+	Disponibilidad,
+	Medico,
+	MedicoDisponibilidad,
+	Paciente,
+	Persona,
+)
+from users.models import Usuario, UsuarioRol
 from users.registration import registrar_medico
 from users.services import sincronizar_usuario_keycloak
 
@@ -168,6 +181,7 @@ class RegistroPacienteApiTests(TestCase):
 		self.assertFalse(Persona.objects.exists())
 		create_user.assert_not_called()
 
+
 	@patch("users.registration._create_keycloak_user")
 	def test_registration_explains_short_password_before_keycloak(self, create_user):
 		self.payload["password"] = "corta"
@@ -200,3 +214,215 @@ class RegistroPacienteApiTests(TestCase):
 					response.headers.get("Access-Control-Allow-Origin"),
 					origin,
 				)
+
+
+class SeedDemoDataTests(TestCase):
+	@patch(
+		"users.management.commands.seed_demo_data.timezone.now",
+		return_value=datetime(
+			2026,
+			11,
+			30,
+			10,
+			tzinfo=ZoneInfo("America/Bogota"),
+		),
+	)
+	def test_creates_expected_rows_and_can_be_repeated_before_keycloak_linking(
+		self,
+		_now,
+	):
+		call_command("seed_demo_data", stdout=StringIO(), stderr=StringIO())
+
+		self.assertEqual(Usuario.objects.count(), 6)
+		self.assertEqual(Persona.objects.count(), 4)
+		self.assertEqual(Paciente.objects.count(), 2)
+		self.assertEqual(Medico.objects.count(), 2)
+		self.assertEqual(UsuarioRol.objects.count(), 6)
+		self.assertEqual(Disponibilidad.objects.count(), 5)
+		self.assertEqual(MedicoDisponibilidad.objects.count(), 10)
+		self.assertEqual(
+			ConfiguracionSistema.objects.filter(
+				activo=True,
+				semanas_agendamiento=4,
+			).count(),
+			1,
+		)
+		self.assertEqual(Cita.objects.count(), 3)
+		self.assertEqual(
+			set(Disponibilidad.objects.values_list("dia_semana", flat=True)),
+			{"LUNES", "MARTES", "MIERCOLES", "JUEVES", "VIERNES"},
+		)
+		for availability in Disponibilidad.objects.all():
+			self.assertEqual(availability.hora_inicio, time(8, 0))
+			self.assertEqual(availability.hora_fin, time(12, 0))
+			self.assertEqual(availability.intervalo, 30)
+		for username in ("medico.prueba", "medico.carlos"):
+			self.assertEqual(
+				MedicoDisponibilidad.objects.filter(
+					medico__persona__usuario__username=username,
+				).count(),
+				5,
+			)
+
+		expected_roles = {
+			"admin.prueba": "ADMIN",
+			"agendador.prueba": "AGENDADOR",
+			"medico.prueba": "MEDICO",
+			"medico.carlos": "MEDICO",
+			"paciente.prueba": "PACIENTE",
+			"paciente.ana": "PACIENTE",
+		}
+		for username, role in expected_roles.items():
+			with self.subTest(username=username):
+				user = Usuario.objects.get(username=username)
+				self.assertEqual(
+					list(
+						user.relaciones_rol.values_list(
+							"rol__nombre",
+							flat=True,
+						)
+					),
+					[role],
+				)
+				self.assertEqual(user.estado, "ACTIVO")
+				self.assertIsNone(user.keycloak_user_id)
+
+		self.assertEqual(
+			Usuario.objects.get(username="medico.prueba")
+			.persona.medico.tipo_profesional,
+			"MEDICO",
+		)
+		self.assertTrue(
+			Usuario.objects.get(username="paciente.prueba")
+			.persona.paciente
+		)
+
+		patient = Usuario.objects.get(username="paciente.prueba")
+		doctor = Usuario.objects.get(username="medico.prueba")
+		appointments = list(
+			Cita.objects.filter(paciente__persona=patient.persona)
+			.order_by("observacion")
+		)
+		self.assertEqual(len(appointments), 3)
+		for appointment in appointments:
+			self.assertEqual(appointment.usuario, patient)
+			self.assertEqual(appointment.medico.persona, doctor.persona)
+			self.assertEqual(appointment.estado, "PROGRAMADA")
+			local_time = timezone.localtime(
+				appointment.fecha_hora,
+				ZoneInfo("America/Bogota"),
+			)
+			self.assertLess(local_time.weekday(), 5)
+			self.assertGreaterEqual(local_time.hour, 8)
+			self.assertLess(local_time.hour, 12)
+			self.assertIn(local_time.minute, (0, 30))
+
+		now = datetime(
+			2026,
+			11,
+			30,
+			10,
+			tzinfo=ZoneInfo("America/Bogota"),
+		)
+		appointments_by_marker = {
+			appointment.observacion: appointment
+			for appointment in appointments
+		}
+		more_than_five_days = appointments_by_marker[
+			"Demo seed: cancelación más de 5 días"
+		]
+		more_than_three_days = appointments_by_marker[
+			"Demo seed: cancelación más de 3 días"
+		]
+		less_than_one_day = appointments_by_marker[
+			"Demo seed: cancelación menos de 24 horas"
+		]
+		self.assertGreater(
+			more_than_five_days.fecha_hora,
+			now + timedelta(days=5),
+		)
+		self.assertGreater(
+			more_than_three_days.fecha_hora,
+			now + timedelta(days=3),
+		)
+		self.assertLess(
+			more_than_three_days.fecha_hora,
+			now + timedelta(days=5),
+		)
+		self.assertLess(
+			less_than_one_day.fecha_hora,
+			now + timedelta(hours=24),
+		)
+		self.assertGreater(less_than_one_day.fecha_hora, now)
+
+		user = Usuario.objects.get(username="paciente.ana")
+		user.keycloak_user_id = "keycloak-demo-user"
+		user.save(update_fields=["keycloak_user_id"])
+		configuration = ConfiguracionSistema.objects.get(activo=True)
+		configuration.semanas_agendamiento = 8
+		configuration.save(update_fields=["semanas_agendamiento"])
+
+		call_command("seed_demo_data", stdout=StringIO(), stderr=StringIO())
+
+		self.assertEqual(Usuario.objects.count(), 6)
+		self.assertEqual(Persona.objects.count(), 4)
+		self.assertEqual(Paciente.objects.count(), 2)
+		self.assertEqual(Medico.objects.count(), 2)
+		self.assertEqual(UsuarioRol.objects.count(), 6)
+		self.assertEqual(Disponibilidad.objects.count(), 5)
+		self.assertEqual(MedicoDisponibilidad.objects.count(), 10)
+		self.assertEqual(Cita.objects.count(), 3)
+		self.assertEqual(
+			ConfiguracionSistema.objects.get(activo=True).semanas_agendamiento,
+			4,
+		)
+		self.assertEqual(
+			Usuario.objects.get(username="paciente.ana").keycloak_user_id,
+			"keycloak-demo-user",
+		)
+
+	def test_conflicting_user_data_raises_command_error(self):
+		conflicting_persona = Persona.objects.create(
+			primer_nombre="Demo",
+			primer_apellido="Conflicto",
+			genero="OTRO",
+			fecha_nacimiento=date(1990, 1, 1),
+			telefono="5550000199",
+			dni=990000199,
+		)
+		Usuario.objects.create(
+			username="admin.prueba",
+			persona=conflicting_persona,
+		)
+
+		with self.assertRaises(CommandError):
+			call_command("seed_demo_data", stdout=StringIO(), stderr=StringIO())
+
+		self.assertEqual(Usuario.objects.count(), 1)
+		self.assertEqual(Disponibilidad.objects.count(), 0)
+		self.assertEqual(Cita.objects.count(), 0)
+
+	@patch(
+		"users.management.commands.seed_demo_data.validar_cita_programable",
+		side_effect=ValidationError("La franja ya está ocupada."),
+	)
+	@patch(
+		"users.management.commands.seed_demo_data.timezone.now",
+		return_value=datetime(
+			2026,
+			11,
+			30,
+			10,
+			tzinfo=ZoneInfo("America/Bogota"),
+		),
+	)
+	def test_unavailable_appointment_slots_are_skipped_with_warnings(
+		self,
+		_now,
+		_validate_appointment,
+	):
+		stderr = StringIO()
+		call_command("seed_demo_data", stdout=StringIO(), stderr=stderr)
+
+		self.assertEqual(Cita.objects.count(), 0)
+		self.assertEqual(stderr.getvalue().count("Se omitió la cita"), 3)
