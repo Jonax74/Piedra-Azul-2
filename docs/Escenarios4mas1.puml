@@ -1,0 +1,53 @@
+@startuml
+title Escenarios (+1): casos de uso de Piedra Azul
+
+left to right direction
+skinparam linetype ortho
+skinparam shadowing false
+
+actor Paciente
+actor Agendador
+actor "Médico / terapista" as Profesional
+actor Administrador
+
+rectangle "Sistema Piedra Azul" {
+  usecase "Iniciar o cerrar sesión" as UC_Auth
+  usecase "Registrarse como paciente" as UC_Register
+  usecase "Consultar disponibilidad" as UC_Availability
+  usecase "Agendar una cita" as UC_Book
+  usecase "Consultar o cancelar\nmis citas" as UC_MyAppointments
+  usecase "Agendar para un paciente" as UC_BookForPatient
+  usecase "Consultar agenda e historial" as UC_Agenda
+  usecase "Exportar citas del día" as UC_Export
+  usecase "Consultar reporte anual" as UC_Report
+  usecase "Gestionar profesionales" as UC_Professionals
+  usecase "Configurar horarios y ventana" as UC_Schedule
+  usecase "Administrar usuarios y roles\nmediante Keycloak" as UC_Users
+}
+
+Paciente --> UC_Auth
+Paciente --> UC_Register
+Paciente --> UC_Availability
+Paciente --> UC_Book
+Paciente --> UC_MyAppointments
+
+Agendador --> UC_Auth
+Agendador --> UC_Availability
+Agendador --> UC_BookForPatient
+Agendador --> UC_Agenda
+Agendador --> UC_Export
+Agendador --> UC_Report
+
+Profesional --> UC_Auth
+Profesional --> UC_Agenda
+Profesional --> UC_Export
+Profesional --> UC_Report
+
+Administrador --> UC_Auth
+Administrador --> UC_Professionals
+Administrador --> UC_Schedule
+Administrador --> UC_Users
+
+UC_Book ..> UC_Availability : <<include>>
+UC_BookForPatient ..> UC_Availability : <<include>>
+@enduml

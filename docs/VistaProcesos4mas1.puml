@@ -1,0 +1,53 @@
+@startuml
+title Vista de procesos (4+1): agendamiento de una cita
+
+skinparam linetype ortho
+skinparam shadowing false
+
+|Paciente|
+start
+:Inicia sesión con Keycloak;
+:Selecciona profesional y fecha;
+
+|Frontend Angular|
+:Solicita fechas y franjas disponibles;
+
+|API Django|
+:Valida acceso y parámetros;
+:Calcula disponibilidad según horarios,\nfestivos y ventana de agendamiento;
+
+|PostgreSQL|
+:Consulta horarios y citas ocupadas;
+
+|API Django|
+if (¿Hay franjas disponibles?) then (Sí)
+  :Devuelve franjas libres;
+  |Paciente|
+  :Selecciona una franja;
+  |Frontend Angular|
+  :Envía solicitud para crear la cita;
+  |API Django|
+  :Valida profesional, horario y reglas;
+  |PostgreSQL|
+  :Intenta guardar la cita;
+  note right
+    La restricción única evita duplicar
+    médico y fecha/hora en estados ocupados.
+  end note
+  |API Django|
+  if (¿Se creó la cita?) then (Sí)
+    :Devuelve confirmación;
+    |Frontend Angular|
+    :Muestra la cita agendada;
+  else (No)
+    :Devuelve el error de validación o conflicto;
+    |Frontend Angular|
+    :Informa que no se pudo agendar;
+  endif
+else (No)
+  :Devuelve la lista vacía;
+  |Frontend Angular|
+  :Informa que no hay horarios disponibles;
+endif
+stop
+@enduml

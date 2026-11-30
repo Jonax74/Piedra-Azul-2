@@ -169,19 +169,19 @@ El archivo actual se nombra `citas-{slug_del_médico}-{fecha}.csv` y está orden
 **Rol:** MEDICO/TERAPISTA  
 **Necesidad:** Analizar las citas atendidas por mes y profesional durante un año.
 
-**Estado:** Pendiente.
+**Estado:** Implementada parcialmente.
 
 | # | Criterio de aceptación | Estado |
 |---|---|---|
-| 1 | Genera un gráfico de barras agrupadas por meses y profesionales. | Pendiente |
-| 2 | Informa cuando el año no tiene citas. | Pendiente |
-| 3 | Valida que se haya seleccionado un año válido de cuatro dígitos. | Pendiente |
-| 4 | Representa con cero los meses sin citas. | Pendiente |
-| 5 | Solo MEDICO/TERAPISTA puede generar el reporte. | Pendiente |
-| 6 | Sin autenticación no entrega el reporte. | Pendiente |
-| 7 | Ante un error del servidor no muestra un gráfico incompleto. | Pendiente |
+| 1 | Genera un gráfico de barras agrupadas por meses y profesionales. | Implementado |
+| 2 | Informa cuando el año no tiene citas. | Implementado |
+| 3 | Valida que se haya seleccionado un año válido de cuatro dígitos. | Implementado parcialmente |
+| 4 | Representa con cero los meses sin citas. | Implementado |
+| 5 | Solo MEDICO/TERAPISTA puede generar el reporte. | Implementado parcialmente |
+| 6 | Sin autenticación no entrega el reporte. | Implementado |
+| 7 | Ante un error del servidor no muestra un gráfico incompleto. | Implementado |
 
-**Nota:** no existe endpoint ni componente gráfico implementado para esta historia.
+**Nota:** ya existen el endpoint `reportes/citas/por-medico/`, la vista del reporte y el gráfico mensual. El año se valida como entero y no puede ser futuro, pero no se exige explícitamente que tenga cuatro dígitos. Además, el endpoint permite el acceso de AGENDADOR, quien puede filtrar profesionales; MEDICO consulta únicamente sus propios datos. El reporte cuenta citas de todos los estados, no solo las ATENDIDAS. Hay pruebas backend para el conteo, los meses en cero, los límites del año y los roles.
 
 ---
 
@@ -375,15 +375,16 @@ El archivo actual se nombra `citas-{slug_del_médico}-{fecha}.csv` y está orden
 | Estado | Cantidad aproximada |
 |---|---:|
 | Implementadas | 7 |
-| Implementadas parcialmente | 11 |
-| Pendientes | 1 |
+| Implementadas parcialmente | 12 |
+| Pendientes | 0 |
 
-**Pendiente principal:** reporte gráfico por mes y médico/terapista (HU-2.12).
+**Aspectos por completar:** cerrar los criterios parciales de HU-2.12 (formato de cuatro dígitos y alcance de roles) y atender los ajustes funcionales enumerados abajo. Confirmar también si el reporte debe incluir todos los estados de cita o solo las ATENDIDAS.
 
 **Cambios funcionales recomendados antes de la sustentación:**
 
 1. Ajustar el motivo de cancelación a un rango de 10 a 250 caracteres.
-2. Formalizar el CSV según el formato realmente generado por el programa.
-3. Impedir que un paciente tenga citas simultáneas con médicos distintos.
-4. Aplicar el intervalo válido de 5 a 120 minutos en frontend y backend.
-5. Validar solapamiento de franjas en backend.
+2. Impedir que un paciente tenga citas simultáneas con médicos distintos.
+3. Aplicar el intervalo válido de 5 a 120 minutos y validar su relación con la duración de la franja en frontend y backend.
+4. Validar solapamiento de franjas en backend.
+
+**Nota de actualización:** el formato real del CSV ya está documentado en HU-2.6 y HU-2.7; queda como descripción del comportamiento actual, no como pendiente.
