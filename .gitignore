@@ -25,9 +25,11 @@ Thumbs.db
 # OS / environment
 # =============================
 .env
+.env.prod
 .env.*
 !.env.example
 !.env.sample
+!.env.prod.example
 *.pem
 *.key
 *.crt

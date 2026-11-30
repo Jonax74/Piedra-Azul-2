@@ -11,7 +11,13 @@ const browserDistFolder = join(import.meta.dirname, '../browser');
 
 const app = express();
 const angularApp = new AngularNodeAppEngine();
-// Cambiar CSP implica también actualizar en angular.json en "serve" > "options" > "headers"
+//* Cambiar CSP implica también actualizar en angular.json en "serve" > "options" > "headers"
+// Orígenes permitidos para conectarse (API y Keycloak). Vienen del entorno para no
+// dejar dominios escritos en el código. Valores por defecto: desarrollo local.
+const connectOrigins =
+  process.env['CSP_CONNECT_ORIGINS'] ?? 'http://localhost:8000 http://localhost:8080';
+const frameOrigins = process.env['CSP_FRAME_ORIGINS'] ?? 'http://localhost:8080';
+
 const contentSecurityPolicy = [
   "default-src 'self'",
   "base-uri 'self'",
@@ -22,8 +28,8 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com data:",
   "img-src 'self' data: blob:",
-  "connect-src 'self' http://localhost:8000 http://localhost:8080 https://api.piedrazul.example https://auth.piedrazul.example",
-  "frame-src 'self' http://localhost:8080 https://auth.piedrazul.example",
+  `connect-src 'self' ${connectOrigins}`,
+  `frame-src 'self' ${frameOrigins}`,
 ].join('; ');
 
 app.use((_req, res, next) => {
