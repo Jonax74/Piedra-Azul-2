@@ -151,6 +151,18 @@ Las cuentas `medico.carlos` y `paciente.ana` quedan vinculadas a sus personas
 correspondientes. La vinculacion tambien puede hacerse al crear o editar un
 paciente o medico usando el campo opcional `usuario_id` en la API.
 
+Para producción, primero crea las filas de PostgreSQL con el comando Django y
+luego ejecuta el script que crea las cuentas de Keycloak y vincula sus IDs:
+
+```powershell
+docker compose --env-file .env.prod -f docker-compose.prod.yml exec -T backend python manage.py seed_demo_data
+.\scripts\provision-demo-users.prod.ps1 -Password "<contraseña segura>"
+```
+
+`seed_demo_data` se puede ejecutar de nuevo sin duplicar registros y conserva
+cualquier `keycloak_user_id` ya vinculado. Usa una contraseña segura y no la
+reutilices en otros entornos.
+
 ## Preparar OWASP ZAP
 
 Usar solo el entorno local de pruebas; no ejecutar un escaneo activo contra
