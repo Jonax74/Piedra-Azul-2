@@ -1,11 +1,11 @@
 @startuml
 title Vista física (4+1): despliegue actual de Piedra Azul
 
-left to right direction
+top to bottom direction
 skinparam linetype ortho
 skinparam shadowing false
-skinparam nodesep 45
-skinparam ranksep 55
+skinparam nodesep 30
+skinparam ranksep 40
 
 actor "Paciente / personal" as User
 
@@ -19,19 +19,24 @@ node "Host Docker Compose\n(entorno local de desarrollo)" as Host {
     node "API\nDjango REST Framework\npuerto 8000" as Backend
     node "Identidad\nKeycloak 26\npuerto 8080" as Keycloak
     database "PostgreSQL 16\npuerto 5432" as PostgreSQL
+
+    Frontend -[hidden]right-> Backend
+    Backend -[hidden]right-> Keycloak
+    Backend -[hidden]down-> PostgreSQL
+    Keycloak -[hidden]down-> PostgreSQL
   }
 }
 
 User --> Browser
-Browser --> Frontend : HTTP / puerto publicado 4200
-Browser --> Keycloak : inicio de sesión OIDC / 8080
-Browser --> Backend : API REST con token / 8000
+Browser --> Host : HTTP / puertos publicados 4200, 8000 y 8080
 Backend --> Keycloak : validación JWKS y administración
 Backend --> PostgreSQL : SQL / base de datos de la aplicación
 Keycloak --> PostgreSQL : JDBC / keycloak_db
 
 note right of Host
-  Compose publica los puertos de desarrollo.
+  El navegador carga Angular en 4200,
+  consume la API en 8000 y usa Keycloak
+  en 8080 para autenticación OIDC.
   PostgreSQL conserva los datos en postgres_data.
 end note
 @enduml
