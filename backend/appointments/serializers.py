@@ -32,6 +32,7 @@ class CitaSerializer(serializers.ModelSerializer):
             "estado",
             "observacion",
             "motivo_cancelacion",
+            "tipo_motivo_cancelacion",
             "paciente_detalle",
             "medico_detalle",
         ]
@@ -189,17 +190,43 @@ class CitaSerializer(serializers.ModelSerializer):
                 },
             )
 
-        if es_cancelacion and es_paciente:
-            motivo = attrs.get("motivo_cancelacion")
-            if not motivo or not motivo.strip():
+        if (
+            "tipo_motivo_cancelacion" in attrs
+            and not es_cancelacion
+        ):
+            raise serializers.ValidationError(
+                {
+                    "tipo_motivo_cancelacion": (
+                        "La justificación solo se puede registrar "
+                        "al cancelar una cita."
+                    ),
+                },
+            )
+
+        tipo_motivo = attrs.get("tipo_motivo_cancelacion")
+        if es_cancelacion and es_paciente and not tipo_motivo:
+            raise serializers.ValidationError(
+                {
+                    "tipo_motivo_cancelacion": (
+                        "Selecciona una justificación para cancelar."
+                    ),
+                },
+            )
+
+        motivo = attrs.get("motivo_cancelacion")
+        if motivo is not None:
+            motivo = motivo.strip()
+            attrs["motivo_cancelacion"] = motivo or None
+
+        if es_cancelacion and tipo_motivo == "OTRO":
+            if not motivo:
                 raise serializers.ValidationError(
                     {
                         "motivo_cancelacion": (
-                            "Debes indicar el motivo de la cancelación."
+                            "Debes escribir el motivo cuando seleccionas Otro."
                         ),
                     },
                 )
-            attrs["motivo_cancelacion"] = motivo.strip()
 
         if es_cancelacion and es_paciente:
             horas_minimas = obtener_horas_minimas_cancelacion()

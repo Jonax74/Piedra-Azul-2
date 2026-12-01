@@ -63,6 +63,17 @@ class Cita(models.Model):
         null=True,
         db_column="motivo_cancelacion",
     )
+    tipo_motivo_cancelacion = models.CharField(
+        max_length=10,
+        choices=[
+            ("VIAJE", "Viaje"),
+            ("SALUD", "Salud"),
+            ("TRABAJO", "Trabajo"),
+            ("OTRO", "Otro"),
+        ],
+        blank=True,
+        null=True,
+    )
 
     class Meta:
         db_table = "cita"

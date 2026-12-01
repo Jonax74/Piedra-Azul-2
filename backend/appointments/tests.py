@@ -375,6 +375,7 @@ class CitaPacienteScopeTests(TestCase):
 			{
 				"estado": "CANCELADA",
 				"motivo_cancelacion": "No puedo asistir.",
+				"tipo_motivo_cancelacion": "OTRO",
 			},
 			format="json",
 		)
@@ -386,6 +387,84 @@ class CitaPacienteScopeTests(TestCase):
 		cita.refresh_from_db()
 		self.assertEqual(cita.estado, "CANCELADA")
 		self.assertEqual(cita.motivo_cancelacion, "No puedo asistir.")
+		self.assertEqual(cita.tipo_motivo_cancelacion, "OTRO")
+
+	def test_patient_can_cancel_with_predefined_reasons_without_extra_text(self):
+		for tipo_motivo in ("VIAJE", "SALUD", "TRABAJO"):
+			with self.subTest(tipo_motivo=tipo_motivo):
+				cita = Cita.objects.create(
+					usuario=self.usuario,
+					paciente=self.paciente,
+					medico=self.medico,
+					fecha_hora="2099-01-05T10:00:00Z",
+				)
+				request = APIRequestFactory().patch(
+					f"/api/citas/{cita.pk}/",
+					{
+						"estado": "CANCELADA",
+						"tipo_motivo_cancelacion": tipo_motivo,
+					},
+					format="json",
+				)
+				force_authenticate(request, user=self.request.user)
+
+				response = CitaDetailView.as_view()(request, pk=cita.pk)
+
+				self.assertEqual(response.status_code, 200, response.data)
+				cita.refresh_from_db()
+				self.assertEqual(
+					cita.tipo_motivo_cancelacion,
+					tipo_motivo,
+				)
+				self.assertIsNone(cita.motivo_cancelacion)
+
+	def test_patient_must_write_a_reason_when_selecting_other(self):
+		cita = Cita.objects.create(
+			usuario=self.usuario,
+			paciente=self.paciente,
+			medico=self.medico,
+			fecha_hora="2099-01-05T10:00:00Z",
+		)
+		request = APIRequestFactory().patch(
+			f"/api/citas/{cita.pk}/",
+			{
+				"estado": "CANCELADA",
+				"tipo_motivo_cancelacion": "OTRO",
+			},
+			format="json",
+		)
+		force_authenticate(request, user=self.request.user)
+
+		response = CitaDetailView.as_view()(request, pk=cita.pk)
+
+		self.assertEqual(response.status_code, 400)
+		self.assertIn("motivo_cancelacion", response.data)
+		cita.refresh_from_db()
+		self.assertEqual(cita.estado, "PROGRAMADA")
+
+	def test_patient_cannot_cancel_with_an_unknown_reason_type(self):
+		cita = Cita.objects.create(
+			usuario=self.usuario,
+			paciente=self.paciente,
+			medico=self.medico,
+			fecha_hora="2099-01-05T10:00:00Z",
+		)
+		request = APIRequestFactory().patch(
+			f"/api/citas/{cita.pk}/",
+			{
+				"estado": "CANCELADA",
+				"tipo_motivo_cancelacion": "OTRO_MOTIVO",
+			},
+			format="json",
+		)
+		force_authenticate(request, user=self.request.user)
+
+		response = CitaDetailView.as_view()(request, pk=cita.pk)
+
+		self.assertEqual(response.status_code, 400)
+		self.assertIn("tipo_motivo_cancelacion", response.data)
+		cita.refresh_from_db()
+		self.assertEqual(cita.estado, "PROGRAMADA")
 
 	def test_patient_can_cancel_appointment_exactly_48_hours_ahead(self):
 		now = datetime(2099, 1, 1, 10, tzinfo=datetime_timezone.utc)
@@ -400,6 +479,7 @@ class CitaPacienteScopeTests(TestCase):
 			{
 				"estado": "CANCELADA",
 				"motivo_cancelacion": "No puedo asistir.",
+				"tipo_motivo_cancelacion": "OTRO",
 			},
 			format="json",
 		)
@@ -430,6 +510,7 @@ class CitaPacienteScopeTests(TestCase):
 			{
 				"estado": "CANCELADA",
 				"motivo_cancelacion": "No puedo asistir.",
+				"tipo_motivo_cancelacion": "OTRO",
 			},
 			format="json",
 		)
@@ -462,6 +543,7 @@ class CitaPacienteScopeTests(TestCase):
 					{
 						"estado": "CANCELADA",
 						"motivo_cancelacion": "No puedo asistir.",
+						"tipo_motivo_cancelacion": "OTRO",
 					},
 					format="json",
 				)
@@ -494,6 +576,7 @@ class CitaPacienteScopeTests(TestCase):
 			{
 				"estado": "CANCELADA",
 				"motivo_cancelacion": "No puedo asistir.",
+				"tipo_motivo_cancelacion": "OTRO",
 			},
 			format="json",
 		)
@@ -529,6 +612,7 @@ class CitaPacienteScopeTests(TestCase):
 				{
 					"estado": "CANCELADA",
 					"motivo_cancelacion": "No puedo asistir.",
+					"tipo_motivo_cancelacion": "OTRO",
 				},
 				format="json",
 			)
@@ -567,7 +651,7 @@ class CitaPacienteScopeTests(TestCase):
 		response = CitaDetailView.as_view()(request, pk=cita.pk)
 
 		self.assertEqual(response.status_code, 400)
-		self.assertIn("motivo_cancelacion", response.data)
+		self.assertIn("tipo_motivo_cancelacion", response.data)
 		cita.refresh_from_db()
 		self.assertEqual(cita.estado, "PROGRAMADA")
 		self.assertIsNone(cita.motivo_cancelacion)
@@ -584,6 +668,7 @@ class CitaPacienteScopeTests(TestCase):
 			{
 				"estado": "CANCELADA",
 				"motivo_cancelacion": "   ",
+				"tipo_motivo_cancelacion": "OTRO",
 			},
 			format="json",
 		)
@@ -606,6 +691,7 @@ class CitaPacienteScopeTests(TestCase):
 			{
 				"estado": "CANCELADA",
 				"motivo_cancelacion": "  No puedo asistir.  ",
+				"tipo_motivo_cancelacion": "OTRO",
 			},
 			format="json",
 		)
@@ -616,6 +702,7 @@ class CitaPacienteScopeTests(TestCase):
 		self.assertEqual(response.status_code, 200, response.data)
 		cita.refresh_from_db()
 		self.assertEqual(cita.motivo_cancelacion, "No puedo asistir.")
+		self.assertEqual(cita.tipo_motivo_cancelacion, "OTRO")
 
 	def test_cita_includes_patient_and_medico_names(self):
 		cita = Cita.objects.create(
@@ -652,7 +739,10 @@ class CitaPacienteScopeTests(TestCase):
 				{
 					"estado": estado,
 					**(
-						{"motivo_cancelacion": "No puedo asistir."}
+						{
+							"motivo_cancelacion": "No puedo asistir.",
+							"tipo_motivo_cancelacion": "OTRO",
+						}
 						if estado == "CANCELADA"
 						else {}
 					),
