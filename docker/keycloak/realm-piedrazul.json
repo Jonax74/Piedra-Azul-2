@@ -6,7 +6,8 @@
       { "name": "ADMIN" },
       { "name": "AGENDADOR" },
       { "name": "MEDICO" },
-      { "name": "PACIENTE" }
+      { "name": "PACIENTE" },
+      { "name": "AUDITOR" }
     ]
   },
   "clients": [

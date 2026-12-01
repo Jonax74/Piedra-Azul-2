@@ -29,6 +29,32 @@ $tokenResponse = Invoke-RestMethod -Method Post `
     }
 $headers = @{ Authorization = "Bearer $($tokenResponse.access_token)" }
 
+function Ensure-RealmRole([string]$RoleName) {
+    $roleUri = "$keycloakUrl/admin/realms/$realm/roles/$RoleName"
+    try {
+        return Invoke-RestMethod -Headers $headers -Uri $roleUri
+    }
+    catch {
+        $statusCode = 0
+        if ($_.Exception.Response) {
+            $statusCode = [int]$_.Exception.Response.StatusCode
+        }
+        if ($statusCode -ne 404) {
+            throw
+        }
+    }
+
+    Invoke-RestMethod -Method Post -Headers $headers `
+        -Uri "$keycloakUrl/admin/realms/$realm/roles" `
+        -ContentType "application/json" `
+        -Body (@{ name = $RoleName } | ConvertTo-Json)
+
+    return Invoke-RestMethod -Headers $headers `
+        -Uri $roleUri
+}
+
+Ensure-RealmRole "AUDITOR" | Out-Null
+
 if ($ZapOnly) {
     docker compose exec -T backend python manage.py seed_zap_test_data
     if ($LASTEXITCODE -ne 0) {
@@ -49,7 +75,8 @@ else {
         @{ Username = "medico.prueba"; FirstName = "Medico"; LastName = "Prueba"; Email = "medico@piedrazul.local"; Role = "MEDICO" },
         @{ Username = "medico.carlos"; FirstName = "Carlos"; LastName = "Mora"; Email = "carlos@piedrazul.local"; Role = "MEDICO" },
         @{ Username = "paciente.prueba"; FirstName = "Paciente"; LastName = "Prueba"; Email = "paciente@piedrazul.local"; Role = "PACIENTE" },
-        @{ Username = "paciente.ana"; FirstName = "Ana"; LastName = "Torres"; Email = "ana@piedrazul.local"; Role = "PACIENTE" }
+        @{ Username = "paciente.ana"; FirstName = "Ana"; LastName = "Torres"; Email = "ana@piedrazul.local"; Role = "PACIENTE" },
+        @{ Username = "auditor.prueba"; FirstName = "Auditor"; LastName = "Prueba"; Email = "auditor@piedrazul.local"; Role = "AUDITOR" }
     )
 }
 
