@@ -90,6 +90,94 @@ class CitaStatePatternTests(SimpleTestCase):
 		self.assertEqual(cita.estado, "CONFIRMADA")
 
 
+class AuditorReadOnlyPermissionTests(TestCase):
+	def setUp(self):
+		self.factory = APIRequestFactory()
+		persona_paciente = Persona.objects.create(
+			primer_nombre="Ana",
+			primer_apellido="Auditoria",
+			genero="MUJER",
+			fecha_nacimiento=date(1992, 1, 1),
+			telefono="3000000000",
+			dni=10000003,
+		)
+		self.paciente = Paciente.objects.create(persona=persona_paciente)
+		persona_medico = Persona.objects.create(
+			primer_nombre="Carlos",
+			primer_apellido="Auditoria",
+			genero="HOMBRE",
+			fecha_nacimiento=date(1985, 1, 1),
+			telefono="3000000001",
+			dni=90000003,
+		)
+		self.medico = Medico.objects.create(
+			persona=persona_medico,
+			tipo_profesional="MEDICO",
+		)
+		self.usuario = Usuario.objects.create(
+			username="paciente.auditoria",
+			keycloak_user_id="paciente-auditoria",
+			persona=persona_paciente,
+		)
+		self.cita = Cita.objects.create(
+			usuario=self.usuario,
+			paciente=self.paciente,
+			medico=self.medico,
+			fecha_hora="2099-01-05T10:00:00Z",
+			estado="PROGRAMADA",
+		)
+		self.auditor = SimpleNamespace(
+			roles=["AUDITOR"],
+			user_id="auditor-test",
+			is_authenticated=True,
+		)
+
+	def test_auditor_can_read_appointments_agenda_and_patient_history(self):
+		request = self.factory.get("/api/citas/")
+		force_authenticate(request, user=self.auditor)
+		response = CitaListCreateView.as_view()(request)
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(len(response.data), 1)
+
+		request = self.factory.get("/api/citas/agenda/")
+		force_authenticate(request, user=self.auditor)
+		response = AgendaCitasView.as_view()(request)
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.data["cantidad"], 1)
+
+		request = self.factory.get(
+			"/api/citas/agenda/paciente/",
+			{"cedula": str(self.paciente.persona.dni)},
+		)
+		force_authenticate(request, user=self.auditor)
+		response = HistorialPacienteView.as_view()(request)
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.data["cantidad"], 1)
+
+	def test_auditor_cannot_create_update_or_delete_appointments(self):
+		request = self.factory.post("/api/citas/", {}, format="json")
+		force_authenticate(request, user=self.auditor)
+		response = CitaListCreateView.as_view()(request)
+		self.assertEqual(response.status_code, 403)
+
+		for method in ("put", "patch", "delete"):
+			with self.subTest(method=method):
+				request = getattr(self.factory, method)(
+					f"/api/citas/{self.cita.pk}/",
+					{"estado": "CANCELADA"} if method != "delete" else None,
+					format="json",
+				)
+				force_authenticate(request, user=self.auditor)
+				response = CitaDetailView.as_view()(
+					request,
+					pk=self.cita.pk,
+				)
+				self.assertEqual(response.status_code, 403)
+
+		self.cita.refresh_from_db()
+		self.assertEqual(self.cita.estado, "PROGRAMADA")
+
+
 class CitaPacienteScopeTests(TestCase):
 	def setUp(self):
 		self.persona_paciente = Persona.objects.create(
@@ -1807,19 +1895,19 @@ class ConfiguracionSistemaPermissionTests(TestCase):
 
 	def test_only_admin_can_update_configuration(self):
 		factory = APIRequestFactory()
-		request = factory.patch(
-			"/api/configuracion/",
-			{"semanas_agendamiento": 12},
-			format="json",
-		)
-		force_authenticate(
-			request,
-			user=self.authenticated_user(["AGENDADOR"]),
-		)
-
-		response = ConfiguracionSistemaView.as_view()(request)
-
-		self.assertEqual(response.status_code, 403)
+		for roles in (["AGENDADOR"], ["AUDITOR"]):
+			with self.subTest(roles=roles):
+				request = factory.patch(
+					"/api/configuracion/",
+					{"semanas_agendamiento": 12},
+					format="json",
+				)
+				force_authenticate(
+					request,
+					user=self.authenticated_user(roles),
+				)
+				response = ConfiguracionSistemaView.as_view()(request)
+				self.assertEqual(response.status_code, 403)
 
 		request = factory.patch(
 			"/api/configuracion/",
@@ -2056,6 +2144,22 @@ class ReporteCitasPorMedicoTests(TestCase):
 				for profesional in response.data["profesionales"]
 			],
 			[self.medico.pk],
+		)
+
+	def test_auditor_can_view_reports_for_all_professionals(self):
+		self.crear_cita(self.medico, "PROGRAMADA")
+		self.crear_cita(self.otro_medico, "ATENDIDA", mes=2, dia=20)
+
+		response = self.consultar_reporte(["AUDITOR"])
+
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.data["cantidad_total"], 2)
+		self.assertEqual(
+			{
+				profesional["medico_id"]
+				for profesional in response.data["profesionales"]
+			},
+			{self.medico.pk, self.otro_medico.pk},
 		)
 
 	def test_report_uses_bogota_year_boundaries(self):

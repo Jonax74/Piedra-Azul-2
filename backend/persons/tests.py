@@ -20,7 +20,9 @@ from persons.views import (
 	MedicoDisponibilidadDetailView,
 	MedicoDisponibilidadListCreateView,
 	MedicoListCreateView,
+	PacienteDetailView,
 	PacienteListCreateView,
+	PersonaDetailView,
 )
 from users.models import Rol, Usuario, UsuarioRol
 
@@ -86,6 +88,47 @@ class PersonaSearchTests(TestCase):
 		self.assertEqual(response.status_code, 200)
 		self.assertEqual(len(response.data), 1)
 		self.assertEqual(response.data[0]["persona"], self.medico_persona.id)
+
+	def test_auditor_can_read_but_cannot_modify_person_records(self):
+		auditor = SimpleNamespace(
+			roles=["AUDITOR"],
+			user_id="auditor-test",
+			is_authenticated=True,
+		)
+		request = self.factory.get("/api/pacientes/")
+		force_authenticate(request, user=auditor)
+		response = PacienteListCreateView.as_view()(request)
+		self.assertEqual(response.status_code, 200)
+
+		for method, view, path, pk in (
+			(
+				"post",
+				PacienteListCreateView,
+				"/api/pacientes/",
+				None,
+			),
+			(
+				"patch",
+				PacienteDetailView,
+				f"/api/pacientes/{self.patient_persona.paciente.pk}/",
+				self.patient_persona.paciente.pk,
+			),
+			(
+				"patch",
+				PersonaDetailView,
+				f"/api/personas/{self.patient_persona.pk}/",
+				self.patient_persona.pk,
+			),
+		):
+			with self.subTest(method=method, path=path):
+				request = getattr(self.factory, method)(
+					path,
+					{},
+					format="json",
+				)
+				force_authenticate(request, user=auditor)
+				response = view.as_view()(request, **({"pk": pk} if pk else {}))
+				self.assertEqual(response.status_code, 403)
 
 
 class AvailabilityWritePermissionTests(TestCase):
