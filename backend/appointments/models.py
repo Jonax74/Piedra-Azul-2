@@ -151,6 +151,13 @@ class ConfiguracionSistema(models.Model):
     semanas_agendamiento = models.PositiveIntegerField(
         default=4,
     )
+    horas_cancelacion = models.PositiveIntegerField(
+        default=48,
+        validators=[
+            MinValueValidator(1),
+            MaxValueValidator(720),
+        ],
+    )
     activo = models.BooleanField(
         default=True,
     )

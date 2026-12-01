@@ -1640,6 +1640,43 @@ class ConfiguracionSistemaPermissionTests(TestCase):
 		self.assertEqual(response.status_code, 200)
 		self.assertEqual(self.configuracion.semanas_agendamiento, 12)
 
+	def test_cancellation_hours_default_to_48(self):
+		self.assertEqual(self.configuracion.horas_cancelacion, 48)
+
+	def test_admin_can_update_cancellation_hours(self):
+		request = APIRequestFactory().patch(
+			"/api/configuracion/",
+			{"horas_cancelacion": 72},
+			format="json",
+		)
+		force_authenticate(
+			request,
+			user=self.authenticated_user(["ADMIN"]),
+		)
+
+		response = ConfiguracionSistemaView.as_view()(request)
+		self.configuracion.refresh_from_db()
+
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(self.configuracion.horas_cancelacion, 72)
+
+	def test_cancellation_hours_reject_values_outside_supported_range(self):
+		for value in (0, 721):
+			request = APIRequestFactory().patch(
+				"/api/configuracion/",
+				{"horas_cancelacion": value},
+				format="json",
+			)
+			force_authenticate(
+				request,
+				user=self.authenticated_user(["ADMIN"]),
+			)
+
+			response = ConfiguracionSistemaView.as_view()(request)
+
+			self.assertEqual(response.status_code, 400)
+			self.assertIn("horas_cancelacion", response.data)
+
 
 class ReporteCitasPorMedicoTests(TestCase):
 	def setUp(self):

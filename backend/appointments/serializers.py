@@ -309,6 +309,7 @@ class ConfiguracionSistemaSerializer(
         fields = [
             "id",
             "semanas_agendamiento",
+            "horas_cancelacion",
             "activo",
             "actualizado_en",
         ]
@@ -324,3 +325,11 @@ class ConfiguracionSistemaSerializer(
             )
 
         return value    
+
+    def validate_horas_cancelacion(self, value):
+        if value < 1 or value > 720:
+            raise serializers.ValidationError(
+                "Las horas de cancelacion deben estar entre 1 y 720."
+            )
+
+        return value
