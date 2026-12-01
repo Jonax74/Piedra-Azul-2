@@ -1,0 +1,21 @@
+requirements:
+  REQ-001:
+    plan_items:
+      - "1.1"
+      - "4.1"
+  REQ-002:
+    plan_items:
+      - "2.1"
+      - "5.1"
+  REQ-003:
+    plan_items:
+      - "3.1"
+      - "5.1"
+  REQ-004:
+    plan_items:
+      - "2.1"
+      - "4.1"
+      - "5.1"
+  REQ-005:
+    plan_items:
+      - "6.1"

@@ -31,8 +31,8 @@ export class ReporteCitas {
   error = '';
   yearError = '';
 
-  get isScheduler(): boolean {
-    return this.auth.roles().includes('AGENDADOR');
+  get canFilterByProfessional(): boolean {
+    return this.auth.roles().some((role) => ['AGENDADOR', 'AUDITOR'].includes(role));
   }
 
   get professionalOptions(): SearchableSelectOption[] {
@@ -79,7 +79,7 @@ export class ReporteCitas {
   }
 
   onProfessionalChange(professionalId: string): void {
-    if (!this.isScheduler) return;
+    if (!this.canFilterByProfessional) return;
     this.selectedProfessional = professionalId;
     this.loadReport();
   }
@@ -89,7 +89,7 @@ export class ReporteCitas {
     if (anio === null) return;
 
     const requestId = ++this.requestSequence;
-    const medicoId = this.isScheduler && this.selectedProfessional
+    const medicoId = this.canFilterByProfessional && this.selectedProfessional
       ? Number(this.selectedProfessional)
       : undefined;
     this.isLoading = true;

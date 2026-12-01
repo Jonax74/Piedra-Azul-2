@@ -17,6 +17,7 @@ import { Cita } from '../../models/cita.model';
 
 type AppointmentStatus = 'CONFIRMADA' | 'CANCELADA' | 'ATENDIDA' | 'NO_ASISTIDA';
 type StaffAction = AppointmentStatus | 'REAGENDADA';
+type CancellationReasonType = NonNullable<Cita['tipo_motivo_cancelacion']>;
 
 @Component({
   imports: [FormsModule],
@@ -37,7 +38,11 @@ export class AppointmentActions {
   pendingStatus: AppointmentStatus | null = null;
   isActionMenuOpen = false;
   cancellationReason = '';
+  cancellationReasonType: CancellationReasonType | '' = '';
+  cancellationHours = 48;
   cancellationBlocked = false;
+  isLoadingCancellationConfig = false;
+  cancellationConfigurationUnavailable = false;
   isRescheduleOpen = false;
   isLoadingDates = false;
   isLoadingSlots = false;
@@ -51,28 +56,67 @@ export class AppointmentActions {
   calendarMonth = this.dateFromIso(this.todayIso());
   availableDates = new Set<string>();
   slots: Array<{ fecha_hora: string; hora: string }> = [];
+  private cancellationConfigRequestId = 0;
 
   get canEdit(): boolean {
-    return ['PROGRAMADA', 'CONFIRMADA', 'REAGENDADA'].includes(this.cita.estado);
+    return !this.auth.roles().includes('AUDITOR')
+      && ['PROGRAMADA', 'CONFIRMADA', 'REAGENDADA'].includes(this.cita.estado);
   }
 
   get isStaff(): boolean {
     return this.auth.roles().some((role) => ['ADMIN', 'AGENDADOR', 'MEDICO'].includes(role));
   }
 
-  get requiresCancellationReason(): boolean {
+  get requiresCancellationType(): boolean {
     return this.pendingStatus === 'CANCELADA'
       && this.isPatient()
       && !this.cancellationBlocked;
   }
 
+  get requiresCancellationReason(): boolean {
+    return this.pendingStatus === 'CANCELADA'
+      && this.cancellationReasonType === 'OTRO';
+  }
+
   openStatusConfirmation(status: AppointmentStatus): void {
-    this.cancellationBlocked = status === 'CANCELADA'
-      && this.isPatient()
-      && Date.parse(this.cita.fecha_hora) - Date.now() < 48 * 60 * 60 * 1000;
+    const requestId = ++this.cancellationConfigRequestId;
     this.pendingStatus = status;
     this.cancellationReason = '';
+    this.cancellationReasonType = '';
+    this.cancellationBlocked = false;
+    this.isLoadingCancellationConfig = false;
+    this.cancellationConfigurationUnavailable = false;
     this.feedback = '';
+
+    if (status === 'CANCELADA' && this.isPatient()) {
+      this.isLoadingCancellationConfig = true;
+      this.configuracionService.getConfiguracion().subscribe({
+        next: (configuracion) => {
+          if (requestId !== this.cancellationConfigRequestId) return;
+          if (
+            !Number.isInteger(configuracion.horas_cancelacion)
+            || configuracion.horas_cancelacion < 1
+          ) {
+            this.cancellationConfigurationUnavailable = true;
+            this.feedback = 'La configuración del plazo de cancelación no es válida.';
+          } else {
+            this.cancellationHours = configuracion.horas_cancelacion;
+            this.cancellationBlocked = (
+              Date.parse(this.cita.fecha_hora) - Date.now()
+            ) < this.cancellationHours * 60 * 60 * 1000;
+          }
+          this.isLoadingCancellationConfig = false;
+          this.changeDetector.markForCheck();
+        },
+        error: () => {
+          if (requestId !== this.cancellationConfigRequestId) return;
+          this.cancellationConfigurationUnavailable = true;
+          this.isLoadingCancellationConfig = false;
+          this.feedback = 'No fue posible consultar el plazo de cancelación vigente.';
+          this.changeDetector.markForCheck();
+        },
+      });
+    }
   }
 
   toggleActionMenu(): void {
@@ -115,7 +159,7 @@ export class AppointmentActions {
 
   cancellationDeadlineLabel(): string {
     const deadline = new Date(
-      Date.parse(this.cita.fecha_hora) - 48 * 60 * 60 * 1000,
+      Date.parse(this.cita.fecha_hora) - this.cancellationHours * 60 * 60 * 1000,
     );
     return deadline.toLocaleString('es-CO', {
       dateStyle: 'long',
@@ -212,10 +256,14 @@ export class AppointmentActions {
 
   closeDialog(): void {
     if (this.isSaving) return;
+    this.cancellationConfigRequestId += 1;
     this.pendingStatus = null;
     this.cancellationBlocked = false;
+    this.isLoadingCancellationConfig = false;
+    this.cancellationConfigurationUnavailable = false;
     this.isRescheduleOpen = false;
     this.cancellationReason = '';
+    this.cancellationReasonType = '';
     this.feedback = '';
   }
 
@@ -275,7 +323,11 @@ export class AppointmentActions {
     if (!this.pendingStatus || this.cancellationBlocked || this.cita.id === undefined) return;
     const status = this.pendingStatus;
     const reason = this.cancellationReason.trim();
-    if (status === 'CANCELADA' && this.isPatient() && !reason) {
+    if (status === 'CANCELADA' && this.requiresCancellationType && !this.cancellationReasonType) {
+      this.feedback = 'Selecciona una justificación para continuar.';
+      return;
+    }
+    if (status === 'CANCELADA' && this.requiresCancellationReason && !reason) {
       this.feedback = 'Escribe el motivo de la cancelación para continuar.';
       return;
     }
@@ -284,7 +336,12 @@ export class AppointmentActions {
     this.feedback = '';
 
     const payload: Pick<Cita, 'estado'>
-      & Partial<Pick<Cita, 'motivo_cancelacion'>> = { estado: status };
+      & Partial<Pick<Cita, 'motivo_cancelacion' | 'tipo_motivo_cancelacion'>> = {
+        estado: status,
+      };
+    if (status === 'CANCELADA' && this.cancellationReasonType) {
+      payload.tipo_motivo_cancelacion = this.cancellationReasonType;
+    }
     if (status === 'CANCELADA' && reason) {
       payload.motivo_cancelacion = reason;
     }
@@ -295,6 +352,7 @@ export class AppointmentActions {
         this.isSaving = false;
         this.pendingStatus = null;
         this.cancellationReason = '';
+        this.cancellationReasonType = '';
       },
       error: (error: unknown) => {
         this.feedback = this.errorMessage(
@@ -341,6 +399,7 @@ export class AppointmentActions {
       'estado',
       'fecha_hora',
       'motivo_cancelacion',
+      'tipo_motivo_cancelacion',
       'non_field_errors',
     ]) {
       const message = this.flattenMessage(details[key]);
@@ -361,7 +420,7 @@ export class AppointmentActions {
   private isPatient(): boolean {
     const roles = this.auth.roles();
     return roles.includes('PACIENTE')
-      && !roles.some((role) => ['ADMIN', 'AGENDADOR', 'MEDICO'].includes(role));
+      && !roles.some((role) => ['ADMIN', 'AGENDADOR', 'MEDICO', 'AUDITOR'].includes(role));
   }
 
   private currentCalendarMonth(): string {

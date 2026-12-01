@@ -1,5 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { Auth } from '../../../core/services/auth';
 import { CitasService } from '../../../core/services/citas.service';
 import { ConfiguracionService } from '../../../core/services/configuracion.service';
@@ -17,6 +17,11 @@ describe('AppointmentActions', () => {
   };
   const actualizarEstadoCita = vi.fn(() => of(updatedAppointment));
   const authRoles = vi.fn(() => ['PACIENTE']);
+  const getConfiguracion = vi.fn(() => of({
+    semanas_agendamiento: 4,
+    horas_cancelacion: 48,
+    activo: true,
+  }));
   const getFechasDisponibles = vi.fn(() => of({
     medico: 3,
     mes: '2099-01',
@@ -37,6 +42,12 @@ describe('AppointmentActions', () => {
     getFechasDisponibles.mockClear();
     getFranjasDisponibles.mockClear();
     actualizarEstadoCita.mockClear();
+    getConfiguracion.mockReset();
+    getConfiguracion.mockReturnValue(of({
+      semanas_agendamiento: 4,
+      horas_cancelacion: 48,
+      activo: true,
+    }));
     authRoles.mockReturnValue(['PACIENTE']);
     await TestBed.configureTestingModule({
       imports: [AppointmentActions],
@@ -52,10 +63,7 @@ describe('AppointmentActions', () => {
         {
           provide: ConfiguracionService,
           useValue: {
-            getConfiguracion: vi.fn(() => of({
-              semanas_agendamiento: 4,
-              activo: true,
-            })),
+            getConfiguracion,
           },
         },
         {
@@ -86,6 +94,24 @@ describe('AppointmentActions', () => {
     ).toEqual(['Confirmar cita', 'Reagendar cita', 'Cancelar cita']);
   });
 
+  it('does not expose appointment actions to auditors', () => {
+    authRoles.mockReturnValue(['AUDITOR']);
+    fixture.destroy();
+    fixture = TestBed.createComponent(AppointmentActions);
+    fixture.componentRef.setInput('cita', {
+      id: 12,
+      paciente: 5,
+      medico: 3,
+      fecha_hora: '2099-01-05T10:00:00-05:00',
+      estado: 'PROGRAMADA',
+    } satisfies Cita);
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.canEdit).toBe(false);
+    expect(fixture.nativeElement.querySelectorAll('.icon-action')).toHaveLength(0);
+    expect(fixture.nativeElement.querySelector('.staff-action-menu')).toBeNull();
+  });
+
   it('confirms an appointment and emits the updated record', () => {
     const onUpdated = vi.fn();
     fixture.componentInstance.citaActualizada.subscribe(onUpdated);
@@ -108,12 +134,17 @@ describe('AppointmentActions', () => {
     expect(onUpdated).toHaveBeenCalledWith(updatedAppointment);
   });
 
-  it('explains why a patient cannot cancel within 48 hours', () => {
+  it('explains why a patient cannot cancel within the configured hours', () => {
+    getConfiguracion.mockReturnValue(of({
+      semanas_agendamiento: 4,
+      horas_cancelacion: 72,
+      activo: true,
+    }));
     fixture.componentRef.setInput('cita', {
       id: 12,
       paciente: 5,
       medico: 3,
-      fecha_hora: new Date(Date.now() + 47 * 60 * 60 * 1000).toISOString(),
+      fecha_hora: new Date(Date.now() + 71 * 60 * 60 * 1000).toISOString(),
       estado: 'PROGRAMADA',
     } satisfies Cita);
     fixture.componentInstance.openStatusConfirmation('CANCELADA');
@@ -121,6 +152,7 @@ describe('AppointmentActions', () => {
 
     expect(fixture.nativeElement.querySelector('#status-title').textContent)
       .toContain('No puedes cancelar esta cita');
+    expect(fixture.nativeElement.textContent).toContain('72 horas');
     expect(fixture.nativeElement.querySelector('.danger-button')).toBeNull();
     expect(fixture.nativeElement.querySelector('.dialog-actions').textContent)
       .toContain('Entendido');
@@ -142,7 +174,8 @@ describe('AppointmentActions', () => {
     expect(fixture.nativeElement.querySelector('#status-title').textContent)
       .toContain('Cancelar cita');
     expect(fixture.nativeElement.querySelector('.danger-button')).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('#cancellation-reason')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('#cancellation-reason-type')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('#cancellation-reason')).toBeNull();
     expect((fixture.nativeElement.querySelector('.danger-button') as HTMLButtonElement).disabled)
       .toBe(false);
 
@@ -153,7 +186,7 @@ describe('AppointmentActions', () => {
     });
   });
 
-  it('requires and submits a trimmed cancellation reason for a patient', () => {
+  it('requires a reason type and submits a trimmed detail for Other', () => {
     const onUpdated = vi.fn();
     fixture.componentInstance.citaActualizada.subscribe(onUpdated);
     const cancelButton = fixture.nativeElement.querySelector(
@@ -162,14 +195,25 @@ describe('AppointmentActions', () => {
     cancelButton.click();
     fixture.detectChanges();
 
-    expect(fixture.componentInstance.requiresCancellationReason).toBe(true);
-    const reasonInput = fixture.nativeElement.querySelector(
-      '#cancellation-reason',
-    ) as HTMLTextAreaElement;
+    expect(fixture.componentInstance.requiresCancellationType).toBe(true);
+    const reasonTypeInput = fixture.nativeElement.querySelector(
+      '#cancellation-reason-type',
+    ) as HTMLSelectElement;
     const submitButton = fixture.nativeElement.querySelector(
       '.dialog-actions .primary-button',
     ) as HTMLButtonElement;
 
+    expect(reasonTypeInput).not.toBeNull();
+    expect(submitButton.disabled).toBe(true);
+
+    reasonTypeInput.value = 'OTRO';
+    reasonTypeInput.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(fixture.componentInstance.requiresCancellationReason).toBe(true);
+
+    const reasonInput = fixture.nativeElement.querySelector(
+      '#cancellation-reason',
+    ) as HTMLTextAreaElement;
     expect(reasonInput).not.toBeNull();
     expect(submitButton.disabled).toBe(true);
 
@@ -183,9 +227,48 @@ describe('AppointmentActions', () => {
 
     expect(actualizarEstadoCita).toHaveBeenCalledWith(12, {
       estado: 'CANCELADA',
+      tipo_motivo_cancelacion: 'OTRO',
       motivo_cancelacion: 'No puedo asistir.',
     });
     expect(onUpdated).toHaveBeenCalledWith(updatedAppointment);
+  });
+
+  it('submits a predefined cancellation reason without extra text', () => {
+    fixture.componentInstance.openStatusConfirmation('CANCELADA');
+    fixture.detectChanges();
+    const reasonTypeInput = fixture.nativeElement.querySelector(
+      '#cancellation-reason-type',
+    ) as HTMLSelectElement;
+
+    reasonTypeInput.value = 'SALUD';
+    reasonTypeInput.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('#cancellation-reason')).toBeNull();
+    const submitButton = fixture.nativeElement.querySelector(
+      '.dialog-actions .primary-button',
+    ) as HTMLButtonElement;
+    expect(submitButton.disabled).toBe(false);
+    submitButton.click();
+    fixture.detectChanges();
+
+    expect(actualizarEstadoCita).toHaveBeenCalledWith(12, {
+      estado: 'CANCELADA',
+      tipo_motivo_cancelacion: 'SALUD',
+    });
+  });
+
+  it('does not allow patient cancellation when the policy cannot be loaded', () => {
+    getConfiguracion.mockReturnValue(throwError(() => new Error('offline')));
+    fixture.componentInstance.openStatusConfirmation('CANCELADA');
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent)
+      .toContain('No fue posible consultar el plazo de cancelación vigente.');
+    expect((fixture.nativeElement.querySelector(
+      '.dialog-actions .primary-button',
+    ) as HTMLButtonElement).disabled).toBe(true);
+    expect(actualizarEstadoCita).not.toHaveBeenCalled();
   });
 
   it('loads the availability calendar and fetches slots when a date is selected', () => {

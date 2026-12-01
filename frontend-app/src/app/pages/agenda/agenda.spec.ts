@@ -146,6 +146,36 @@ describe('Agenda', () => {
     expect(getFechasAgenda).toHaveBeenLastCalledWith(month, undefined, 'historial');
   });
 
+  it('lets auditors filter the read-only agenda by professional and date', async () => {
+    const month = `${component.calendarMonth.getFullYear()}-${String(component.calendarMonth.getMonth() + 1).padStart(2, '0')}`;
+    roles = ['AUDITOR'];
+    getMedicos.mockReturnValue(of([{
+      persona: 12,
+      estado: 'ACTIVO',
+      tipo_profesional: 'MEDICO',
+    }]));
+    getPersonas.mockReturnValue(of([{
+      id: 12,
+      dni: 90000012,
+      primer_nombre: 'Carlos',
+      primer_apellido: 'Mora',
+    }]));
+    fixture.destroy();
+    fixture = TestBed.createComponent(Agenda);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(component.isAuditor).toBe(true);
+    expect(getFechasAgenda).toHaveBeenLastCalledWith(month, undefined, 'agenda');
+
+    component.selectedProfessional = '12';
+    component.onProfessionalChange();
+
+    expect(getFechasAgenda).toHaveBeenLastCalledWith(month, 12, 'agenda');
+    expect(getAgenda).toHaveBeenLastCalledWith(12, undefined, 'agenda');
+  });
+
   it('paginates appointments without moving beyond either end', () => {
     component.appointments.set(Array.from(
       { length: 21 },

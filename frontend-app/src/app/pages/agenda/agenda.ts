@@ -64,10 +64,11 @@ export class Agenda {
   private adminDatesRequestId = 0;
   readonly availableAppointmentDates = signal(new Set<string>());
   readonly isDoctorOnly = this.auth.roles().includes('MEDICO')
-    && !this.auth.roles().some((role) => ['ADMIN', 'AGENDADOR'].includes(role));
+    && !this.auth.roles().some((role) => ['ADMIN', 'AGENDADOR', 'AUDITOR'].includes(role));
   readonly isSchedulerOnly = this.auth.roles().includes('AGENDADOR')
     && !this.auth.roles().includes('ADMIN');
   readonly isAdministrator = this.auth.roles().includes('ADMIN');
+  readonly isAuditor = this.auth.roles().includes('AUDITOR');
   readonly pageSize = 10;
   currentPage = 1;
 
@@ -124,7 +125,7 @@ export class Agenda {
   }
 
   onProfessionalChange(): void {
-    if (!this.isSchedulerOnly && !this.isAdministrator) return;
+    if (!this.isSchedulerOnly && !this.isAdministrator && !this.isAuditor) return;
     this.selectedDate = '';
     if (this.isSchedulerOnly) {
       this.loadSchedulerAppointmentDates();
@@ -168,7 +169,9 @@ export class Agenda {
       });
     }
     if (this.isSchedulerOnly) this.loadSchedulerAppointmentDates();
-    if (this.isAdministrator) this.loadAdminAppointmentDates(this.adminCalendarMonth);
+    if (this.isAdministrator || this.isAuditor) {
+      this.loadAdminAppointmentDates(this.adminCalendarMonth);
+    }
     if (!this.isDoctorOnly) this.search();
   }
 
@@ -602,7 +605,7 @@ export class Agenda {
       ? Math.floor(updatedIndex / this.pageSize) + 1
       : Math.min(this.currentPage, this.totalPages);
     if (this.isSchedulerOnly) this.loadSchedulerAppointmentDates();
-    if (this.isAdministrator) {
+    if (this.isAdministrator || this.isAuditor) {
       this.adminDatesLoadedKey = '';
       this.adminDatesRequestedKey = '';
       this.loadAdminAppointmentDates(this.adminCalendarMonth);

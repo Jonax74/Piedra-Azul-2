@@ -31,6 +31,7 @@ from appointments.services import (
     obtener_franjas_disponibles,
 )
 from config.security.permissions import (
+    AuditorReadOnly,
     IsAdminRole,
     IsAgendadorDoctorOrAdmin,
     IsAgendadorOrAdmin,
@@ -118,12 +119,11 @@ class ConfiguracionSistemaView(generics.RetrieveUpdateAPIView):
             if self.request.method in {"PUT", "PATCH"}
             else IsAuthenticated
         )
-        return [permission_class()]
+        return [permission_class(), AuditorReadOnly()]
 
     def get_object(self):
         configuracion = (
             ConfiguracionSistema.objects
-            .filter(activo=True)
             .order_by("-actualizado_en", "-id")
             .first()
         )
@@ -147,7 +147,7 @@ class CitaListCreateView(generics.ListCreateAPIView):
         .all()
     )
     serializer_class = CitaSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, AuditorReadOnly]
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -174,7 +174,7 @@ class CitaDetailView(generics.RetrieveUpdateDestroyAPIView):
         .all()
     )
     serializer_class = CitaSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, AuditorReadOnly]
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -434,7 +434,7 @@ class ReporteCitasPorMedicoView(APIView):
         profesionales = Medico.objects.select_related("persona").all()
         medico_id = request.query_params.get("medico")
 
-        if "AGENDADOR" in roles:
+        if roles.intersection({"AGENDADOR", "AUDITOR"}):
             if medico_id:
                 try:
                     medico_id = int(medico_id)
@@ -462,12 +462,13 @@ class ReporteCitasPorMedicoView(APIView):
                 "persona_id",
             ),
         )
-        if "AGENDADOR" in roles and medico_id and not profesionales:
+        consulta_global = bool(roles.intersection({"AGENDADOR", "AUDITOR"}))
+        if consulta_global and medico_id and not profesionales:
             return Response(
                 {"detail": "No se encontró el profesional solicitado."},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        if "AGENDADOR" not in roles and not profesionales:
+        if not consulta_global and not profesionales:
             return Response(
                 {"detail": "Tu cuenta no está vinculada a un perfil médico."},
                 status=status.HTTP_404_NOT_FOUND,

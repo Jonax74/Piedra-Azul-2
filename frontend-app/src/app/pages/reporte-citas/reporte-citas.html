@@ -10,7 +10,7 @@
   <app-report-filters
     [currentYear]="currentYear"
     [selectedYear]="selectedYear"
-    [showProfessionalFilter]="isScheduler"
+    [showProfessionalFilter]="canFilterByProfessional"
     [selectedProfessional]="selectedProfessional"
     [professionalOptions]="professionalOptions"
     (yearChange)="onYearChange($event)"

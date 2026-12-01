@@ -108,6 +108,61 @@ class AppointmentIntegrationTests(AppointmentPyramidFixture):
             ["08:30"],
         )
 
+    def test_cancelling_an_appointment_releases_its_time_slot(self):
+        booked_time = datetime.combine(
+            APPOINTMENT_DATE,
+            time(8),
+            tzinfo=LOCAL_TIMEZONE,
+        )
+        cita = Cita.objects.create(
+            usuario=self.user,
+            paciente=self.patient,
+            medico=self.doctor,
+            fecha_hora=booked_time,
+        )
+        configuracion = ConfiguracionSistema.objects.get()
+        configuracion.horas_cancelacion = 24
+        configuracion.save()
+
+        before_cancellation = self.client.get(
+            "/api/citas/disponibles/",
+            {
+                "medico": self.doctor.pk,
+                "fecha": APPOINTMENT_DATE.isoformat(),
+            },
+        )
+        self.assertEqual(
+            [slot["hora"] for slot in before_cancellation.data["franjas"]],
+            ["08:30"],
+        )
+
+        cancellation = self.client.patch(
+            f"/api/citas/{cita.pk}/",
+            {
+                "estado": "CANCELADA",
+                "tipo_motivo_cancelacion": "VIAJE",
+            },
+            format="json",
+        )
+
+        self.assertEqual(cancellation.status_code, 200, cancellation.data)
+        cita.refresh_from_db()
+        self.assertEqual(cita.estado, "CANCELADA")
+
+        after_cancellation = self.client.get(
+            "/api/citas/disponibles/",
+            {
+                "medico": self.doctor.pk,
+                "fecha": APPOINTMENT_DATE.isoformat(),
+            },
+        )
+
+        self.assertEqual(after_cancellation.status_code, 200, after_cancellation.data)
+        self.assertEqual(
+            [slot["hora"] for slot in after_cancellation.data["franjas"]],
+            ["08:00", "08:30"],
+        )
+
 
 class AppointmentSystemTests(AppointmentPyramidFixture):
     def test_availability_endpoint_returns_slots_from_configured_schedule(self):

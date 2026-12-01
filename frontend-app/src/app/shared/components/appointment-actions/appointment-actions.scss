@@ -184,10 +184,9 @@
   color: #b34e50;
 }
 
+.cancellation-reason select,
 .cancellation-reason textarea {
   width: 100%;
-  min-height: 100px;
-  resize: vertical;
   padding: 10px 12px;
   border: 1px solid #cbdcda;
   border-radius: 6px;
@@ -195,14 +194,24 @@
   color: var(--ink);
   font: inherit;
   font-size: .8rem;
-  line-height: 1.5;
   transition: border-color .16s ease, box-shadow .16s ease;
+}
+
+.cancellation-reason select {
+  min-height: 42px;
+}
+
+.cancellation-reason textarea {
+  min-height: 100px;
+  resize: vertical;
+  line-height: 1.5;
 }
 
 .cancellation-reason textarea::placeholder {
   color: #91a5a4;
 }
 
+.cancellation-reason select:focus,
 .cancellation-reason textarea:focus {
   border-color: var(--teal);
   outline: 0;
