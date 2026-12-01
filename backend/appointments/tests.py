@@ -443,6 +443,113 @@ class CitaPacienteScopeTests(TestCase):
 		cita.refresh_from_db()
 		self.assertEqual(cita.estado, "PROGRAMADA")
 
+	def test_patient_cancellation_uses_configured_hours_at_exact_boundary(self):
+		now = datetime(2099, 1, 1, 10, tzinfo=datetime_timezone.utc)
+		configuracion = ConfiguracionSistema.objects.create()
+
+		for horas in (24, 48, 72):
+			with self.subTest(horas=horas):
+				configuracion.horas_cancelacion = horas
+				configuracion.save()
+				cita = Cita.objects.create(
+					usuario=self.usuario,
+					paciente=self.paciente,
+					medico=self.medico,
+					fecha_hora=now + timedelta(hours=horas),
+				)
+				request = APIRequestFactory().patch(
+					f"/api/citas/{cita.pk}/",
+					{
+						"estado": "CANCELADA",
+						"motivo_cancelacion": "No puedo asistir.",
+					},
+					format="json",
+				)
+				force_authenticate(request, user=self.request.user)
+
+				with patch(
+					"appointments.serializers.timezone.now",
+					return_value=now,
+				):
+					response = CitaDetailView.as_view()(
+						request,
+						pk=cita.pk,
+					)
+
+				self.assertEqual(response.status_code, 200, response.data)
+
+	def test_patient_cancellation_error_includes_configured_hours(self):
+		now = datetime(2099, 1, 1, 10, tzinfo=datetime_timezone.utc)
+		configuracion = ConfiguracionSistema.objects.create(
+			horas_cancelacion=72,
+		)
+		cita = Cita.objects.create(
+			usuario=self.usuario,
+			paciente=self.paciente,
+			medico=self.medico,
+			fecha_hora=now + timedelta(hours=72) - timedelta(seconds=1),
+		)
+		request = APIRequestFactory().patch(
+			f"/api/citas/{cita.pk}/",
+			{
+				"estado": "CANCELADA",
+				"motivo_cancelacion": "No puedo asistir.",
+			},
+			format="json",
+		)
+		force_authenticate(request, user=self.request.user)
+
+		with patch(
+			"appointments.serializers.timezone.now",
+			return_value=now,
+		):
+			response = CitaDetailView.as_view()(request, pk=cita.pk)
+
+		self.assertEqual(response.status_code, 400)
+		self.assertIn("72 horas", str(response.data["estado"]))
+		cita.refresh_from_db()
+		self.assertEqual(cita.estado, "PROGRAMADA")
+		self.assertEqual(configuracion.horas_cancelacion, 72)
+
+	def test_cancellation_uses_updated_configuration_immediately(self):
+		now = datetime(2099, 1, 1, 10, tzinfo=datetime_timezone.utc)
+		configuracion = ConfiguracionSistema.objects.create(
+			horas_cancelacion=72,
+		)
+		cita = Cita.objects.create(
+			usuario=self.usuario,
+			paciente=self.paciente,
+			medico=self.medico,
+			fecha_hora=now + timedelta(hours=60),
+		)
+
+		def cancelar_cita():
+			request = APIRequestFactory().patch(
+				f"/api/citas/{cita.pk}/",
+				{
+					"estado": "CANCELADA",
+					"motivo_cancelacion": "No puedo asistir.",
+				},
+				format="json",
+			)
+			force_authenticate(request, user=self.request.user)
+			return CitaDetailView.as_view()(request, pk=cita.pk)
+
+		with patch(
+			"appointments.serializers.timezone.now",
+			return_value=now,
+		):
+			response = cancelar_cita()
+			self.assertEqual(response.status_code, 400)
+
+			configuracion.horas_cancelacion = 48
+			configuracion.save()
+			response = cancelar_cita()
+
+		self.assertEqual(response.status_code, 200, response.data)
+		cita.refresh_from_db()
+		self.assertEqual(cita.estado, "CANCELADA")
+
 	def test_patient_cannot_cancel_without_a_reason(self):
 		cita = Cita.objects.create(
 			usuario=self.usuario,
@@ -1639,6 +1746,35 @@ class ConfiguracionSistemaPermissionTests(TestCase):
 
 		self.assertEqual(response.status_code, 200)
 		self.assertEqual(self.configuracion.semanas_agendamiento, 12)
+
+	def test_configuration_remains_readable_when_autonomous_booking_is_disabled(self):
+		update_request = APIRequestFactory().patch(
+			"/api/configuracion/",
+			{
+				"activo": False,
+				"horas_cancelacion": 72,
+			},
+			format="json",
+		)
+		force_authenticate(
+			update_request,
+			user=self.authenticated_user(["ADMIN"]),
+		)
+
+		update_response = ConfiguracionSistemaView.as_view()(update_request)
+		self.assertEqual(update_response.status_code, 200)
+
+		read_request = APIRequestFactory().get("/api/configuracion/")
+		force_authenticate(
+			read_request,
+			user=self.authenticated_user(["ADMIN"]),
+		)
+
+		read_response = ConfiguracionSistemaView.as_view()(read_request)
+
+		self.assertEqual(read_response.status_code, 200)
+		self.assertEqual(read_response.data["horas_cancelacion"], 72)
+		self.assertFalse(read_response.data["activo"])
 
 	def test_cancellation_hours_default_to_48(self):
 		self.assertEqual(self.configuracion.horas_cancelacion, 48)

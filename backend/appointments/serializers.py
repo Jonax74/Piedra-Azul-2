@@ -8,7 +8,10 @@ from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 
 from appointments.models import ESTADOS_OCUPADOS, Cita, ConfiguracionSistema
-from appointments.services import validar_cita_programable
+from appointments.services import (
+    obtener_horas_minimas_cancelacion,
+    validar_cita_programable,
+)
 from appointments.states import obtener_estado_cita
 from persons.models import Paciente
 from users.models import Usuario
@@ -198,19 +201,20 @@ class CitaSerializer(serializers.ModelSerializer):
                 )
             attrs["motivo_cancelacion"] = motivo.strip()
 
-        if (
-            es_cancelacion
-            and es_paciente
-            and self.instance.fecha_hora < timezone.now() + timedelta(hours=48)
-        ):
-            raise serializers.ValidationError(
-                {
-                    "estado": (
-                        "Solo puedes cancelar una cita con al menos "
-                        "48 horas de anticipación."
-                    ),
-                },
+        if es_cancelacion and es_paciente:
+            horas_minimas = obtener_horas_minimas_cancelacion()
+            limite_cancelacion = timezone.now() + timedelta(
+                hours=horas_minimas,
             )
+            if self.instance.fecha_hora < limite_cancelacion:
+                raise serializers.ValidationError(
+                    {
+                        "estado": (
+                            "Solo puedes cancelar una cita con al menos "
+                            f"{horas_minimas} horas de anticipación."
+                        ),
+                    },
+                )
 
         if (
             self.instance is not None

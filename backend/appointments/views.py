@@ -123,7 +123,6 @@ class ConfiguracionSistemaView(generics.RetrieveUpdateAPIView):
     def get_object(self):
         configuracion = (
             ConfiguracionSistema.objects
-            .filter(activo=True)
             .order_by("-actualizado_en", "-id")
             .first()
         )

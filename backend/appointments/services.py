@@ -23,6 +23,20 @@ DIAS_SEMANA = [
 ]
 
 
+def obtener_horas_minimas_cancelacion():
+    configuracion = (
+        ConfiguracionSistema.objects
+        .order_by("-actualizado_en", "-id")
+        .first()
+    )
+
+    return (
+        configuracion.horas_cancelacion
+        if configuracion is not None
+        else 48
+    )
+
+
 def obtener_franjas_disponibles(medico_id, fecha):
     if Festivo.objects.filter(fecha=fecha).exists():
         return []
