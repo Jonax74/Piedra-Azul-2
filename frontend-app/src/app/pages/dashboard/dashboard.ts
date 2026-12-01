@@ -55,9 +55,13 @@ export class Dashboard {
       : `Paciente #${appointment.paciente}`;
   }
 
+  isAuditor(): boolean {
+    return this.auth.roles().includes('AUDITOR');
+  }
+
   isPatientOnly(): boolean {
     const roles = this.auth.roles();
     return roles.includes('PACIENTE')
-      && !roles.some((role) => ['ADMIN', 'AGENDADOR', 'MEDICO'].includes(role));
+      && !roles.some((role) => ['ADMIN', 'AGENDADOR', 'MEDICO', 'AUDITOR'].includes(role));
   }
 }

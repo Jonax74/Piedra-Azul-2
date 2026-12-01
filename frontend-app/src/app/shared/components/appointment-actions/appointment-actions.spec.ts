@@ -94,6 +94,24 @@ describe('AppointmentActions', () => {
     ).toEqual(['Confirmar cita', 'Reagendar cita', 'Cancelar cita']);
   });
 
+  it('does not expose appointment actions to auditors', () => {
+    authRoles.mockReturnValue(['AUDITOR']);
+    fixture.destroy();
+    fixture = TestBed.createComponent(AppointmentActions);
+    fixture.componentRef.setInput('cita', {
+      id: 12,
+      paciente: 5,
+      medico: 3,
+      fecha_hora: '2099-01-05T10:00:00-05:00',
+      estado: 'PROGRAMADA',
+    } satisfies Cita);
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.canEdit).toBe(false);
+    expect(fixture.nativeElement.querySelectorAll('.icon-action')).toHaveLength(0);
+    expect(fixture.nativeElement.querySelector('.staff-action-menu')).toBeNull();
+  });
+
   it('confirms an appointment and emits the updated record', () => {
     const onUpdated = vi.fn();
     fixture.componentInstance.citaActualizada.subscribe(onUpdated);

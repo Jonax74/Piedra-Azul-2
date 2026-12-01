@@ -19,9 +19,9 @@ export const routes: Routes = [
 		children: [
 			{ path: 'dashboard', component: Dashboard },
 			{ path: 'registrar-paciente', component: RegistroPaciente, canActivate: [roleGuard], data: { roles: ['AGENDADOR'], staffRegistration: true } },
-			{ path: 'agenda', loadComponent: loadAgenda, canActivate: [roleGuard], data: { roles: ['ADMIN', 'AGENDADOR', 'MEDICO'], seccion: 'agenda' } },
-			{ path: 'historial-citas', loadComponent: loadAgenda, canActivate: [roleGuard], data: { roles: ['ADMIN', 'AGENDADOR', 'MEDICO'], seccion: 'historial' } },
-			{ path: 'reporte-citas', loadComponent: () => import('./pages/reporte-citas/reporte-citas').then((m) => m.ReporteCitas), canActivate: [roleGuard], data: { roles: ['MEDICO', 'AGENDADOR'] } },
+			{ path: 'agenda', loadComponent: loadAgenda, canActivate: [roleGuard], data: { roles: ['ADMIN', 'AGENDADOR', 'MEDICO', 'AUDITOR'], seccion: 'agenda' } },
+			{ path: 'historial-citas', loadComponent: loadAgenda, canActivate: [roleGuard], data: { roles: ['ADMIN', 'AGENDADOR', 'MEDICO', 'AUDITOR'], seccion: 'historial' } },
+			{ path: 'reporte-citas', loadComponent: () => import('./pages/reporte-citas/reporte-citas').then((m) => m.ReporteCitas), canActivate: [roleGuard], data: { roles: ['MEDICO', 'AGENDADOR', 'AUDITOR'] } },
 			{ path: 'agendar-cita', loadComponent: () => import('./pages/agendar-cita/agendar-cita').then((m) => m.AgendarCita), canActivate: [roleGuard], data: { roles: ['PACIENTE', 'AGENDADOR'] } },
 			{ path: 'mis-citas', loadComponent: () => import('./pages/mis-citas/mis-citas').then((m) => m.MisCitas), canActivate: [roleGuard], data: { roles: ['PACIENTE'] } },
 			{ path: 'historial', loadComponent: () => import('./pages/historial/historial').then((m) => m.Historial), canActivate: [roleGuard], data: { roles: ['PACIENTE'] } },

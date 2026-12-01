@@ -59,7 +59,8 @@ export class AppointmentActions {
   private cancellationConfigRequestId = 0;
 
   get canEdit(): boolean {
-    return ['PROGRAMADA', 'CONFIRMADA', 'REAGENDADA'].includes(this.cita.estado);
+    return !this.auth.roles().includes('AUDITOR')
+      && ['PROGRAMADA', 'CONFIRMADA', 'REAGENDADA'].includes(this.cita.estado);
   }
 
   get isStaff(): boolean {
@@ -419,7 +420,7 @@ export class AppointmentActions {
   private isPatient(): boolean {
     const roles = this.auth.roles();
     return roles.includes('PACIENTE')
-      && !roles.some((role) => ['ADMIN', 'AGENDADOR', 'MEDICO'].includes(role));
+      && !roles.some((role) => ['ADMIN', 'AGENDADOR', 'MEDICO', 'AUDITOR'].includes(role));
   }
 
   private currentCalendarMonth(): string {
