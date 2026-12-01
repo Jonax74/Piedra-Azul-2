@@ -123,7 +123,7 @@ export class CitasService {
   actualizarEstadoCita(
     id: number,
     payload: Pick<Cita, 'estado'>
-      & Partial<Pick<Cita, 'fecha_hora' | 'motivo_cancelacion'>>,
+      & Partial<Pick<Cita, 'fecha_hora' | 'motivo_cancelacion' | 'tipo_motivo_cancelacion'>>,
   ) {
     return this.api.patch<Cita>(`/citas/${id}/`, payload);
   }
