@@ -105,6 +105,7 @@ DEMO_USERS = (
             "correo": "ana@piedrazul.local",
         },
     },
+    {"username": "auditor.prueba", "role": "AUDITOR"},
 )
 
 
@@ -122,7 +123,8 @@ class Command(BaseCommand):
         self.stdout.write(
             self.style.SUCCESS(
                 "Datos listos para admin.prueba, agendador.prueba, "
-                "medico.prueba, medico.carlos, paciente.prueba y paciente.ana."
+                "medico.prueba, medico.carlos, paciente.prueba, paciente.ana "
+                "y auditor.prueba."
             )
         )
 
@@ -255,15 +257,24 @@ class Command(BaseCommand):
         if not active_configurations.exists():
             ConfiguracionSistema.objects.create(
                 semanas_agendamiento=4,
+                horas_cancelacion=48,
                 activo=True,
             )
             return
 
         for configuration in active_configurations:
-            if configuration.semanas_agendamiento != 4:
+            if (
+                configuration.semanas_agendamiento != 4
+                or configuration.horas_cancelacion != 48
+            ):
                 configuration.semanas_agendamiento = 4
+                configuration.horas_cancelacion = 48
                 configuration.save(
-                    update_fields=("semanas_agendamiento", "actualizado_en"),
+                    update_fields=(
+                        "semanas_agendamiento",
+                        "horas_cancelacion",
+                        "actualizado_en",
+                    ),
                 )
 
     def _ensure_appointments(self):

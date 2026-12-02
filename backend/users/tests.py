@@ -19,7 +19,7 @@ from persons.models import (
 	Paciente,
 	Persona,
 )
-from users.models import Usuario, UsuarioRol
+from users.models import Rol, Usuario, UsuarioRol
 from users.registration import registrar_medico
 from users.services import sincronizar_usuario_keycloak
 
@@ -233,17 +233,19 @@ class SeedDemoDataTests(TestCase):
 	):
 		call_command("seed_demo_data", stdout=StringIO(), stderr=StringIO())
 
-		self.assertEqual(Usuario.objects.count(), 6)
+		self.assertEqual(Usuario.objects.count(), 7)
 		self.assertEqual(Persona.objects.count(), 4)
 		self.assertEqual(Paciente.objects.count(), 2)
 		self.assertEqual(Medico.objects.count(), 2)
-		self.assertEqual(UsuarioRol.objects.count(), 6)
+		self.assertEqual(UsuarioRol.objects.count(), 7)
+		self.assertEqual(Rol.objects.count(), 5)
 		self.assertEqual(Disponibilidad.objects.count(), 5)
 		self.assertEqual(MedicoDisponibilidad.objects.count(), 10)
 		self.assertEqual(
 			ConfiguracionSistema.objects.filter(
 				activo=True,
 				semanas_agendamiento=4,
+				horas_cancelacion=48,
 			).count(),
 			1,
 		)
@@ -271,7 +273,9 @@ class SeedDemoDataTests(TestCase):
 			"medico.carlos": "MEDICO",
 			"paciente.prueba": "PACIENTE",
 			"paciente.ana": "PACIENTE",
+			"auditor.prueba": "AUDITOR",
 		}
+		self.assertEqual(Rol.objects.get(nombre="AUDITOR").nombre, "AUDITOR")
 		for username, role in expected_roles.items():
 			with self.subTest(username=username):
 				user = Usuario.objects.get(username=username)
@@ -360,21 +364,28 @@ class SeedDemoDataTests(TestCase):
 		user.save(update_fields=["keycloak_user_id"])
 		configuration = ConfiguracionSistema.objects.get(activo=True)
 		configuration.semanas_agendamiento = 8
-		configuration.save(update_fields=["semanas_agendamiento"])
+		configuration.horas_cancelacion = 72
+		configuration.save(
+			update_fields=["semanas_agendamiento", "horas_cancelacion"],
+		)
 
 		call_command("seed_demo_data", stdout=StringIO(), stderr=StringIO())
 
-		self.assertEqual(Usuario.objects.count(), 6)
+		self.assertEqual(Usuario.objects.count(), 7)
 		self.assertEqual(Persona.objects.count(), 4)
 		self.assertEqual(Paciente.objects.count(), 2)
 		self.assertEqual(Medico.objects.count(), 2)
-		self.assertEqual(UsuarioRol.objects.count(), 6)
+		self.assertEqual(UsuarioRol.objects.count(), 7)
 		self.assertEqual(Disponibilidad.objects.count(), 5)
 		self.assertEqual(MedicoDisponibilidad.objects.count(), 10)
 		self.assertEqual(Cita.objects.count(), 3)
 		self.assertEqual(
 			ConfiguracionSistema.objects.get(activo=True).semanas_agendamiento,
 			4,
+		)
+		self.assertEqual(
+			ConfiguracionSistema.objects.get(activo=True).horas_cancelacion,
+			48,
 		)
 		self.assertEqual(
 			Usuario.objects.get(username="paciente.ana").keycloak_user_id,
