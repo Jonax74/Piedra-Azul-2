@@ -37,6 +37,8 @@ Thumbs.db
 *.pfx
 *.p12
 smoke*report.txt
+*.dump
+backups/
 
 # =============================
 # Python / Django backend
