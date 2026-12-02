@@ -260,13 +260,18 @@ try {
     $stillScheduled = $false
     if ($citaId) {
         $url = "/api/citas/$citaId/"
-        Check-Api "Rechaza cancelar sin motivo" (Invoke-Api PATCH $url $pac @{ estado = "CANCELADA" }) @(400)
-        Check-Api "Rechaza cancelar con motivo en blanco" `
-            (Invoke-Api PATCH $url $pac @{ estado = "CANCELADA"; motivo_cancelacion = "   " }) @(400)
+        Check-Api "Rechaza cancelar sin elegir una justificacion" `
+            (Invoke-Api PATCH $url $pac @{ estado = "CANCELADA" }) @(400)
+        Check-Api "Rechaza una justificacion que no existe" `
+            (Invoke-Api PATCH $url $pac @{ estado = "CANCELADA"; tipo_motivo_cancelacion = "INEXISTENTE" }) @(400)
+        Check-Api "Rechaza la justificacion Otro sin texto" `
+            (Invoke-Api PATCH $url $pac @{ estado = "CANCELADA"; tipo_motivo_cancelacion = "OTRO" }) @(400)
+        Check-Api "Rechaza la justificacion Otro con texto en blanco" `
+            (Invoke-Api PATCH $url $pac @{ estado = "CANCELADA"; tipo_motivo_cancelacion = "OTRO"; motivo_cancelacion = "   " }) @(400)
         Check-Api "Rechaza un motivo de mas de 500 caracteres" `
-            (Invoke-Api PATCH $url $pac @{ estado = "CANCELADA"; motivo_cancelacion = ("x" * 501) }) @(400)
+            (Invoke-Api PATCH $url $pac @{ estado = "CANCELADA"; tipo_motivo_cancelacion = "OTRO"; motivo_cancelacion = ("x" * 501) }) @(400)
         Check-Api "Un paciente no puede cancelar la cita de otro" `
-            (Invoke-Api PATCH $url $otro @{ estado = "CANCELADA"; motivo_cancelacion = "Prueba de humo" }) @(403, 404)
+            (Invoke-Api PATCH $url $otro @{ estado = "CANCELADA"; tipo_motivo_cancelacion = "SALUD" }) @(403, 404)
 
         $g = Invoke-Api GET $url $pac
         $stillScheduled = ($g.Status -eq 200 -and $g.Json.estado -eq "PROGRAMADA")
@@ -278,30 +283,66 @@ try {
 
     if ($ctx.cercana_id) {
         $nearUrl = "/api/citas/$($ctx.cercana_id)/"
-        Check-Api "Rechaza cancelar con menos de 48 horas" `
-            (Invoke-Api PATCH $nearUrl $pac @{ estado = "CANCELADA"; motivo_cancelacion = "Prueba de humo" }) @(400)
+        Check-Api "Rechaza cancelar fuera del plazo configurado" `
+            (Invoke-Api PATCH $nearUrl $pac @{ estado = "CANCELADA"; tipo_motivo_cancelacion = "SALUD" }) @(400)
         $g = Invoke-Api GET $nearUrl $pac
-        Add-Bool "La cita de menos de 48 horas sigue programada" `
+        Add-Bool "La cita fuera de plazo sigue programada" `
             ($g.Status -eq 200 -and $g.Json.estado -eq "PROGRAMADA") "estado=$($g.Json.estado)"
     }
     else {
-        Add-Result "Rechaza cancelar con menos de 48 horas" "SKIP" "no se pudo crear la cita de prueba"
+        Add-Result "Rechaza cancelar fuera del plazo configurado" "SKIP" "no se pudo crear la cita de prueba"
     }
 
     if ($citaId -and $stillScheduled) {
         $url = "/api/citas/$citaId/"
         $motivo = "Prueba de humo: cancelacion valida"
-        Check-Api "Paciente cancela con mas de 48 horas y con motivo" `
-            (Invoke-Api PATCH $url $pac @{ estado = "CANCELADA"; motivo_cancelacion = $motivo }) @(200)
+        Check-Api "Paciente cancela con la justificacion Otro y su texto" `
+            (Invoke-Api PATCH $url $pac @{ estado = "CANCELADA"; tipo_motivo_cancelacion = "OTRO"; motivo_cancelacion = $motivo }) @(200)
         $g = Invoke-Api GET $url $pac
-        Add-Bool "La cita queda CANCELADA con su motivo guardado" `
-            ($g.Json.estado -eq "CANCELADA" -and $g.Json.motivo_cancelacion -eq $motivo) "estado=$($g.Json.estado)"
+        Add-Bool "La cita queda CANCELADA con su justificacion y su texto" `
+            ($g.Json.estado -eq "CANCELADA" -and $g.Json.tipo_motivo_cancelacion -eq "OTRO" -and $g.Json.motivo_cancelacion -eq $motivo) `
+            "estado=$($g.Json.estado)"
         Check-Api "Una cita cancelada no se puede reactivar" `
             (Invoke-Api PATCH $url $pac @{ estado = "PROGRAMADA" }) @(400)
-        Check-Api "La franja cancelada vuelve a estar disponible" (Invoke-Api POST "/api/citas/" $pac $body) @(201)
+
+        $r2 = Invoke-Api POST "/api/citas/" $pac $body
+        Check-Api "La franja cancelada vuelve a estar disponible" $r2 @(201)
+        if ($r2.Status -eq 201) {
+            $url2 = "/api/citas/$($r2.Json.id)/"
+            Check-Api "Paciente cancela con una justificacion predefinida (sin texto)" `
+                (Invoke-Api PATCH $url2 $pac @{ estado = "CANCELADA"; tipo_motivo_cancelacion = "SALUD" }) @(200)
+            $g2 = Invoke-Api GET $url2 $pac
+            Add-Bool "La cita queda CANCELADA con la justificacion Salud" `
+                ($g2.Json.estado -eq "CANCELADA" -and $g2.Json.tipo_motivo_cancelacion -eq "SALUD") `
+                "estado=$($g2.Json.estado)"
+        }
     }
     elseif ($citaId) {
         Add-Result "Cancelacion valida y liberacion de la franja" "SKIP" "la cita ya no estaba programada"
+    }
+
+    # ---------- Rol Auditor (solo lectura) ----------
+    Write-Host "`n== Rol Auditor =="
+    $aud = Get-UserToken "auditor.prueba"
+    Add-Bool "Inicio de sesion de auditor.prueba" ($null -ne $aud)
+    if ($aud) {
+        $anio = (Get-Date).Year
+        Check-Api "Auditor consulta la agenda" (Invoke-Api GET "/api/citas/agenda/" $aud) @(200)
+        Check-Api "Auditor consulta el reporte anual" `
+            (Invoke-Api GET "/api/reportes/citas/por-medico/?anio=$anio" $aud) @(200)
+        if ($slotIso) {
+            Check-Api "Auditor no puede agendar citas" `
+                (Invoke-Api POST "/api/citas/" $aud @{
+                    paciente = $ctx.paciente_id; medico = $ctx.medico_id
+                    fecha_hora = $slotIso; observacion = "Smoke test: intento del auditor"
+                }) @(403)
+        }
+        if ($ctx.cercana_id) {
+            Check-Api "Auditor no puede cancelar citas" `
+                (Invoke-Api PATCH "/api/citas/$($ctx.cercana_id)/" $aud @{ estado = "CANCELADA"; tipo_motivo_cancelacion = "SALUD" }) @(403)
+        }
+        Check-Api "Auditor no puede modificar la configuracion" `
+            (Invoke-Api PATCH "/api/configuracion/" $aud @{}) @(403)
     }
 }
 catch {
