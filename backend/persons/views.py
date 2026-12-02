@@ -7,7 +7,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework import status
 from rest_framework.response import Response
 from django.db.models import Q
-from config.security.permissions import IsAdminRole
+from config.security.permissions import AuditorReadOnly, IsAdminRole
 
 from persons.models import (
     Disponibilidad,
@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 class PacienteListCreateView(generics.ListCreateAPIView):
     queryset = Paciente.objects.select_related("persona").all()
     serializer_class = PacienteSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, AuditorReadOnly]
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -74,12 +74,12 @@ class PacienteListCreateView(generics.ListCreateAPIView):
 class PacienteDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = Paciente.objects.select_related("persona").all()
     serializer_class = PacienteSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, AuditorReadOnly]
 
 class EspecialidadListCreateView(generics.ListCreateAPIView):
     queryset = Especialidad.objects.all()
     serializer_class = EspecialidadSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, AuditorReadOnly]
 
 
 class MedicoListCreateView(generics.ListCreateAPIView):
@@ -90,7 +90,7 @@ class MedicoListCreateView(generics.ListCreateAPIView):
         .all()
     )
     serializer_class = MedicoSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, AuditorReadOnly]
 
     def create(self, request, *args, **kwargs):
         try:
@@ -159,18 +159,18 @@ class MedicoDetailView(generics.RetrieveUpdateDestroyAPIView):
         .all()
     )
     serializer_class = MedicoSerializer
-    permission_classes = [IsAuthenticated] 
+    permission_classes = [IsAuthenticated, AuditorReadOnly]
 
 class PersonaListCreateView(generics.ListCreateAPIView):
     queryset = Persona.objects.all()
     serializer_class = PersonaSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, AuditorReadOnly]
 
 
 class PersonaDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = Persona.objects.all()
     serializer_class = PersonaSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, AuditorReadOnly]
 
 class DisponibilidadListCreateView(generics.ListCreateAPIView):
     queryset = Disponibilidad.objects.all()
@@ -183,7 +183,7 @@ class DisponibilidadListCreateView(generics.ListCreateAPIView):
             if self.request.method == "POST"
             else IsAuthenticated
         )
-        return [permission_class()]
+        return [permission_class(), AuditorReadOnly()]
 
 
 class DisponibilidadDetailView(generics.RetrieveUpdateDestroyAPIView):
@@ -197,7 +197,7 @@ class DisponibilidadDetailView(generics.RetrieveUpdateDestroyAPIView):
             if self.request.method in {"PUT", "PATCH", "DELETE"}
             else IsAuthenticated
         )
-        return [permission_class()]
+        return [permission_class(), AuditorReadOnly()]
 
 
 class MedicoDisponibilidadListCreateView(generics.ListCreateAPIView):
@@ -214,7 +214,7 @@ class MedicoDisponibilidadListCreateView(generics.ListCreateAPIView):
             if self.request.method == "POST"
             else IsAuthenticated
         )
-        return [permission_class()]
+        return [permission_class(), AuditorReadOnly()]
 
 
 class MedicoDisponibilidadDetailView(
@@ -230,4 +230,4 @@ class MedicoDisponibilidadDetailView(
             if self.request.method == "DELETE"
             else IsAuthenticated
         )
-        return [permission_class()]
+        return [permission_class(), AuditorReadOnly()]

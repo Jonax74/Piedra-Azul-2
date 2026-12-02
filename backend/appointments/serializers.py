@@ -8,7 +8,10 @@ from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 
 from appointments.models import ESTADOS_OCUPADOS, Cita, ConfiguracionSistema
-from appointments.services import validar_cita_programable
+from appointments.services import (
+    obtener_horas_minimas_cancelacion,
+    validar_cita_programable,
+)
 from appointments.states import obtener_estado_cita
 from persons.models import Paciente
 from users.models import Usuario
@@ -29,6 +32,7 @@ class CitaSerializer(serializers.ModelSerializer):
             "estado",
             "observacion",
             "motivo_cancelacion",
+            "tipo_motivo_cancelacion",
             "paciente_detalle",
             "medico_detalle",
         ]
@@ -186,31 +190,58 @@ class CitaSerializer(serializers.ModelSerializer):
                 },
             )
 
-        if es_cancelacion and es_paciente:
-            motivo = attrs.get("motivo_cancelacion")
-            if not motivo or not motivo.strip():
-                raise serializers.ValidationError(
-                    {
-                        "motivo_cancelacion": (
-                            "Debes indicar el motivo de la cancelación."
-                        ),
-                    },
-                )
-            attrs["motivo_cancelacion"] = motivo.strip()
-
         if (
-            es_cancelacion
-            and es_paciente
-            and self.instance.fecha_hora < timezone.now() + timedelta(hours=48)
+            "tipo_motivo_cancelacion" in attrs
+            and not es_cancelacion
         ):
             raise serializers.ValidationError(
                 {
-                    "estado": (
-                        "Solo puedes cancelar una cita con al menos "
-                        "48 horas de anticipación."
+                    "tipo_motivo_cancelacion": (
+                        "La justificación solo se puede registrar "
+                        "al cancelar una cita."
                     ),
                 },
             )
+
+        tipo_motivo = attrs.get("tipo_motivo_cancelacion")
+        if es_cancelacion and es_paciente and not tipo_motivo:
+            raise serializers.ValidationError(
+                {
+                    "tipo_motivo_cancelacion": (
+                        "Selecciona una justificación para cancelar."
+                    ),
+                },
+            )
+
+        motivo = attrs.get("motivo_cancelacion")
+        if motivo is not None:
+            motivo = motivo.strip()
+            attrs["motivo_cancelacion"] = motivo or None
+
+        if es_cancelacion and tipo_motivo == "OTRO":
+            if not motivo:
+                raise serializers.ValidationError(
+                    {
+                        "motivo_cancelacion": (
+                            "Debes escribir el motivo cuando seleccionas Otro."
+                        ),
+                    },
+                )
+
+        if es_cancelacion and es_paciente:
+            horas_minimas = obtener_horas_minimas_cancelacion()
+            limite_cancelacion = timezone.now() + timedelta(
+                hours=horas_minimas,
+            )
+            if self.instance.fecha_hora < limite_cancelacion:
+                raise serializers.ValidationError(
+                    {
+                        "estado": (
+                            "Solo puedes cancelar una cita con al menos "
+                            f"{horas_minimas} horas de anticipación."
+                        ),
+                    },
+                )
 
         if (
             self.instance is not None
@@ -309,6 +340,7 @@ class ConfiguracionSistemaSerializer(
         fields = [
             "id",
             "semanas_agendamiento",
+            "horas_cancelacion",
             "activo",
             "actualizado_en",
         ]
@@ -324,3 +356,11 @@ class ConfiguracionSistemaSerializer(
             )
 
         return value    
+
+    def validate_horas_cancelacion(self, value):
+        if value < 1 or value > 720:
+            raise serializers.ValidationError(
+                "Las horas de cancelacion deben estar entre 1 y 720."
+            )
+
+        return value

@@ -8,12 +8,14 @@ import { CitasService } from '../../core/services/citas.service';
 describe('Dashboard', () => {
   let component: Dashboard;
   let fixture: ComponentFixture<Dashboard>;
+  let roles: string[];
 
   beforeEach(async () => {
+    roles = ['PACIENTE'];
     const auth = {
       username: () => 'Ana',
-      roles: () => ['PACIENTE'],
-      hasAnyRole: (roles: string[]) => roles.includes('PACIENTE'),
+      roles: () => roles,
+      hasAnyRole: (allowedRoles: string[]) => allowedRoles.some((role) => roles.includes(role)),
     };
     const citasService = {
       getCitas: () => of([
@@ -41,5 +43,18 @@ describe('Dashboard', () => {
   it('selects the nearest future appointment that is not cancelled', () => {
     expect(component.nextAppointment?.id).toBe(3);
     expect(component.isPatientOnly()).toBe(true);
+  });
+
+  it('hides booking calls to action from auditors', async () => {
+    roles = ['AUDITOR'];
+    fixture.destroy();
+    fixture = TestBed.createComponent(Dashboard);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const element = fixture.nativeElement as HTMLElement;
+    expect(component.isAuditor()).toBe(true);
+    expect(element.querySelector('a[routerLink="/agendar-cita"]')).toBeNull();
   });
 });

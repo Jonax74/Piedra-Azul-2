@@ -63,6 +63,17 @@ class Cita(models.Model):
         null=True,
         db_column="motivo_cancelacion",
     )
+    tipo_motivo_cancelacion = models.CharField(
+        max_length=10,
+        choices=[
+            ("VIAJE", "Viaje"),
+            ("SALUD", "Salud"),
+            ("TRABAJO", "Trabajo"),
+            ("OTRO", "Otro"),
+        ],
+        blank=True,
+        null=True,
+    )
 
     class Meta:
         db_table = "cita"
@@ -150,6 +161,13 @@ class Festivo(models.Model):
 class ConfiguracionSistema(models.Model):
     semanas_agendamiento = models.PositiveIntegerField(
         default=4,
+    )
+    horas_cancelacion = models.PositiveIntegerField(
+        default=48,
+        validators=[
+            MinValueValidator(1),
+            MaxValueValidator(720),
+        ],
     )
     activo = models.BooleanField(
         default=True,

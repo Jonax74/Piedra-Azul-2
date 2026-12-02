@@ -7,6 +7,7 @@ export interface Cita {
   estado: string;
   observacion?: string | null;
   motivo_cancelacion?: string | null;
+  tipo_motivo_cancelacion?: 'VIAJE' | 'SALUD' | 'TRABAJO' | 'OTRO' | null;
   paciente_detalle?: {
     persona?: {
       id?: number;

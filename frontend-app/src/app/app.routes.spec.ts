@@ -10,13 +10,13 @@ describe('application routes', () => {
     expect(availabilityRoute?.data?.['roles']).toEqual(['ADMIN']);
   });
 
-  it('allows doctors and schedulers to access the appointments report', () => {
+  it('allows doctors, schedulers, and auditors to access the appointments report', () => {
     const layoutRoute = routes.find((route) => route.path === '');
     const reportRoute = layoutRoute?.children?.find(
       (route) => route.path === 'reporte-citas',
     );
 
-    expect(reportRoute?.data?.['roles']).toEqual(['MEDICO', 'AGENDADOR']);
+    expect(reportRoute?.data?.['roles']).toEqual(['MEDICO', 'AGENDADOR', 'AUDITOR']);
     expect(reportRoute?.loadComponent).toBeDefined();
   });
 
@@ -33,7 +33,8 @@ describe('application routes', () => {
     );
 
     expect(agendaRoute?.data?.['seccion']).toBe('agenda');
-    expect(staffHistoryRoute?.data?.['roles']).toEqual(['ADMIN', 'AGENDADOR', 'MEDICO']);
+    expect(agendaRoute?.data?.['roles']).toEqual(['ADMIN', 'AGENDADOR', 'MEDICO', 'AUDITOR']);
+    expect(staffHistoryRoute?.data?.['roles']).toEqual(['ADMIN', 'AGENDADOR', 'MEDICO', 'AUDITOR']);
     expect(staffHistoryRoute?.data?.['seccion']).toBe('historial');
     expect(staffHistoryRoute?.loadComponent).toBe(agendaRoute?.loadComponent);
     expect(patientHistoryRoute?.data?.['roles']).toEqual(['PACIENTE']);

@@ -63,7 +63,7 @@ describe('Layout', () => {
     expect(element.querySelector('a[href="/disponibilidad"]')).toBeNull();
   });
 
-  it('shows the appointments report to doctors and schedulers only', () => {
+  it('shows the appointments report to doctors, schedulers, and auditors', () => {
     roles = ['MEDICO'];
     fixture.destroy();
     fixture = TestBed.createComponent(Layout);
@@ -79,12 +79,34 @@ describe('Layout', () => {
     element = fixture.nativeElement as HTMLElement;
     expect(element.querySelector('a[href="/reporte-citas"]')).not.toBeNull();
 
+    roles = ['AUDITOR'];
+    fixture.destroy();
+    fixture = TestBed.createComponent(Layout);
+    fixture.detectChanges();
+    element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('a[href="/reporte-citas"]')).not.toBeNull();
+
     roles = ['PACIENTE'];
     fixture.destroy();
     fixture = TestBed.createComponent(Layout);
     fixture.detectChanges();
     element = fixture.nativeElement as HTMLElement;
     expect(element.querySelector('a[href="/reporte-citas"]')).toBeNull();
+  });
+
+  it('shows the read-only workspace links to auditors', () => {
+    roles = ['AUDITOR'];
+    fixture.destroy();
+    fixture = TestBed.createComponent(Layout);
+    fixture.detectChanges();
+
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('a[href="/agenda"]')).not.toBeNull();
+    expect(element.querySelector('a[href="/historial-citas"]')).not.toBeNull();
+    expect(element.querySelector('a[href="/reporte-citas"]')).not.toBeNull();
+    expect(element.querySelector('a[href="/agendar-cita"]')).toBeNull();
+    expect(element.querySelector('a[href="/configuracion"]')).toBeNull();
+    expect(element.querySelector('a[href="/medicos"]')).toBeNull();
   });
 
   it('shows staff history to administrators, schedulers, and doctors', () => {

@@ -167,7 +167,7 @@
           <span class="eyebrow">Plazo de cancelación vencido</span>
           <h3 id="status-title">No puedes cancelar esta cita</h3>
           <p>
-            Las citas deben cancelarse con al menos 48 horas de anticipación.
+            Las citas deben cancelarse con al menos {{ cancellationHours }} horas de anticipación.
             El plazo venció el: <strong>{{ cancellationDeadlineLabel() }}</strong>
             Si necesitas ayuda, comunícate con la clínica.
           </p>
@@ -176,33 +176,62 @@
             <span class="eyebrow">Actualizar cita</span>
             <h3 id="status-title">Cancelar cita</h3>
             <p>Esta acción liberará el horario para otras personas. ¿Deseas cancelar la cita?</p>
+            @if (isLoadingCancellationConfig) {
+              <p class="slot-feedback">Consultando el plazo vigente de cancelación...</p>
+            }
             <div class="cancellation-reason">
-              <label for="cancellation-reason">
-                Motivo de cancelación
-                @if (requiresCancellationReason) {
+              <label for="cancellation-reason-type">
+                Justificación de cancelación
+                @if (requiresCancellationType) {
                   <span class="required-marker" aria-hidden="true">*</span>
                 }
               </label>
-              <textarea
-                id="cancellation-reason"
-                name="cancellation-reason"
-                [(ngModel)]="cancellationReason"
+              <select
+                id="cancellation-reason-type"
+                name="cancellation-reason-type"
+                [(ngModel)]="cancellationReasonType"
                 [ngModelOptions]="{ standalone: true }"
-                maxlength="500"
-                rows="4"
-                [required]="requiresCancellationReason"
-                [attr.aria-required]="requiresCancellationReason"
-                aria-describedby="cancellation-reason-hint cancellation-reason-count"
-                placeholder="Cuéntanos por qué necesitas cancelar..."
-              ></textarea>
-              <div class="cancellation-reason-meta">
+                [required]="requiresCancellationType"
+                [attr.aria-required]="requiresCancellationType"
+                [disabled]="isLoadingCancellationConfig"
+                aria-describedby="cancellation-reason-hint"
+              >
+                <option value="">Selecciona una opción</option>
+                <option value="VIAJE">Viaje</option>
+                <option value="SALUD">Salud</option>
+                <option value="TRABAJO">Trabajo</option>
+                <option value="OTRO">Otro</option>
+              </select>
+              @if (cancellationReasonType === 'OTRO') {
+                <label for="cancellation-reason">
+                  Escribe el motivo
+                  <span class="required-marker" aria-hidden="true">*</span>
+                </label>
+                <textarea
+                  id="cancellation-reason"
+                  name="cancellation-reason"
+                  [(ngModel)]="cancellationReason"
+                  [ngModelOptions]="{ standalone: true }"
+                  maxlength="500"
+                  rows="4"
+                  [required]="requiresCancellationReason"
+                  [attr.aria-required]="requiresCancellationReason"
+                  aria-describedby="cancellation-reason-hint cancellation-reason-count"
+                  placeholder="Cuéntanos por qué necesitas cancelar..."
+                ></textarea>
+                <div class="cancellation-reason-meta">
+                  <small id="cancellation-reason-hint">
+                    Obligatorio. Quedará registrado en la cita.
+                  </small>
+                  <small id="cancellation-reason-count">{{ cancellationReason.length }}/500</small>
+                </div>
+              } @else {
                 <small id="cancellation-reason-hint">
-                  {{ requiresCancellationReason
-                    ? 'Obligatorio. Quedará registrado en la cita.'
-                    : 'Opcional para personal. Si lo indicas, quedará registrado en la cita.' }}
+                  {{ requiresCancellationType
+                    ? 'Selecciona la opción que mejor describe tu situación.'
+                    : 'Opcional para el personal. Si la seleccionas, quedará registrada en la cita.' }}
                 </small>
-                <small id="cancellation-reason-count">{{ cancellationReason.length }}/500</small>
-              </div>
+              }
             </div>
           } @else if (pendingStatus === 'CONFIRMADA') {
             <span class="eyebrow">Actualizar cita</span>
@@ -239,7 +268,11 @@
             class="primary-button"
             [class.danger-button]="pendingStatus === 'CANCELADA'"
             type="button"
-            [disabled]="isSaving || (requiresCancellationReason && !cancellationReason.trim())"
+            [disabled]="isSaving
+              || isLoadingCancellationConfig
+              || cancellationConfigurationUnavailable
+              || (requiresCancellationType && !cancellationReasonType)
+              || (requiresCancellationReason && !cancellationReason.trim())"
             (click)="confirmStatusChange()"
           >{{ isSaving ? 'Guardando…' : (pendingStatus === 'CONFIRMADA'
             ? 'Confirmar cita'

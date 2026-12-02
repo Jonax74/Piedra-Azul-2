@@ -1,4 +1,12 @@
-from rest_framework.permissions import BasePermission
+from rest_framework.permissions import SAFE_METHODS, BasePermission
+
+
+class AuditorReadOnly(BasePermission):
+    message = "El rol Auditor solo tiene permisos de lectura."
+
+    def has_permission(self, request, view):
+        roles = getattr(request.user, "roles", [])
+        return "AUDITOR" not in roles or request.method in SAFE_METHODS
 
 
 class IsAgendadorOrAdmin(BasePermission):
@@ -7,9 +15,7 @@ class IsAgendadorOrAdmin(BasePermission):
     def has_permission(self, request, view):
         roles = getattr(request.user, "roles", [])
 
-        return bool(
-            {"AGENDADOR", "ADMIN"}.intersection(roles)
-        )
+        return bool({"AGENDADOR", "ADMIN", "AUDITOR"}.intersection(roles))
 
 
 class IsAgendadorDoctorOrAdmin(BasePermission):
@@ -17,7 +23,9 @@ class IsAgendadorDoctorOrAdmin(BasePermission):
 
     def has_permission(self, request, view):
         roles = getattr(request.user, "roles", [])
-        return bool({"AGENDADOR", "MEDICO", "ADMIN"}.intersection(roles))
+        return bool(
+            {"AGENDADOR", "MEDICO", "ADMIN", "AUDITOR"}.intersection(roles)
+        )
 
 
 class IsDoctorRole(BasePermission):
@@ -28,11 +36,11 @@ class IsDoctorRole(BasePermission):
 
 
 class IsDoctorOrScheduler(BasePermission):
-    message = "Solo médicos y agendadores pueden consultar este reporte."
+    message = "Solo médicos, agendadores y auditores pueden consultar este reporte."
 
     def has_permission(self, request, view):
         roles = getattr(request.user, "roles", [])
-        return bool({"MEDICO", "AGENDADOR"}.intersection(roles))
+        return bool({"MEDICO", "AGENDADOR", "AUDITOR"}.intersection(roles))
 
 
 class IsAdminRole(BasePermission):

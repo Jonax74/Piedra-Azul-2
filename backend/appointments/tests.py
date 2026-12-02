@@ -90,6 +90,94 @@ class CitaStatePatternTests(SimpleTestCase):
 		self.assertEqual(cita.estado, "CONFIRMADA")
 
 
+class AuditorReadOnlyPermissionTests(TestCase):
+	def setUp(self):
+		self.factory = APIRequestFactory()
+		persona_paciente = Persona.objects.create(
+			primer_nombre="Ana",
+			primer_apellido="Auditoria",
+			genero="MUJER",
+			fecha_nacimiento=date(1992, 1, 1),
+			telefono="3000000000",
+			dni=10000003,
+		)
+		self.paciente = Paciente.objects.create(persona=persona_paciente)
+		persona_medico = Persona.objects.create(
+			primer_nombre="Carlos",
+			primer_apellido="Auditoria",
+			genero="HOMBRE",
+			fecha_nacimiento=date(1985, 1, 1),
+			telefono="3000000001",
+			dni=90000003,
+		)
+		self.medico = Medico.objects.create(
+			persona=persona_medico,
+			tipo_profesional="MEDICO",
+		)
+		self.usuario = Usuario.objects.create(
+			username="paciente.auditoria",
+			keycloak_user_id="paciente-auditoria",
+			persona=persona_paciente,
+		)
+		self.cita = Cita.objects.create(
+			usuario=self.usuario,
+			paciente=self.paciente,
+			medico=self.medico,
+			fecha_hora="2099-01-05T10:00:00Z",
+			estado="PROGRAMADA",
+		)
+		self.auditor = SimpleNamespace(
+			roles=["AUDITOR"],
+			user_id="auditor-test",
+			is_authenticated=True,
+		)
+
+	def test_auditor_can_read_appointments_agenda_and_patient_history(self):
+		request = self.factory.get("/api/citas/")
+		force_authenticate(request, user=self.auditor)
+		response = CitaListCreateView.as_view()(request)
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(len(response.data), 1)
+
+		request = self.factory.get("/api/citas/agenda/")
+		force_authenticate(request, user=self.auditor)
+		response = AgendaCitasView.as_view()(request)
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.data["cantidad"], 1)
+
+		request = self.factory.get(
+			"/api/citas/agenda/paciente/",
+			{"cedula": str(self.paciente.persona.dni)},
+		)
+		force_authenticate(request, user=self.auditor)
+		response = HistorialPacienteView.as_view()(request)
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.data["cantidad"], 1)
+
+	def test_auditor_cannot_create_update_or_delete_appointments(self):
+		request = self.factory.post("/api/citas/", {}, format="json")
+		force_authenticate(request, user=self.auditor)
+		response = CitaListCreateView.as_view()(request)
+		self.assertEqual(response.status_code, 403)
+
+		for method in ("put", "patch", "delete"):
+			with self.subTest(method=method):
+				request = getattr(self.factory, method)(
+					f"/api/citas/{self.cita.pk}/",
+					{"estado": "CANCELADA"} if method != "delete" else None,
+					format="json",
+				)
+				force_authenticate(request, user=self.auditor)
+				response = CitaDetailView.as_view()(
+					request,
+					pk=self.cita.pk,
+				)
+				self.assertEqual(response.status_code, 403)
+
+		self.cita.refresh_from_db()
+		self.assertEqual(self.cita.estado, "PROGRAMADA")
+
+
 class CitaPacienteScopeTests(TestCase):
 	def setUp(self):
 		self.persona_paciente = Persona.objects.create(
@@ -375,6 +463,7 @@ class CitaPacienteScopeTests(TestCase):
 			{
 				"estado": "CANCELADA",
 				"motivo_cancelacion": "No puedo asistir.",
+				"tipo_motivo_cancelacion": "OTRO",
 			},
 			format="json",
 		)
@@ -386,6 +475,84 @@ class CitaPacienteScopeTests(TestCase):
 		cita.refresh_from_db()
 		self.assertEqual(cita.estado, "CANCELADA")
 		self.assertEqual(cita.motivo_cancelacion, "No puedo asistir.")
+		self.assertEqual(cita.tipo_motivo_cancelacion, "OTRO")
+
+	def test_patient_can_cancel_with_predefined_reasons_without_extra_text(self):
+		for tipo_motivo in ("VIAJE", "SALUD", "TRABAJO"):
+			with self.subTest(tipo_motivo=tipo_motivo):
+				cita = Cita.objects.create(
+					usuario=self.usuario,
+					paciente=self.paciente,
+					medico=self.medico,
+					fecha_hora="2099-01-05T10:00:00Z",
+				)
+				request = APIRequestFactory().patch(
+					f"/api/citas/{cita.pk}/",
+					{
+						"estado": "CANCELADA",
+						"tipo_motivo_cancelacion": tipo_motivo,
+					},
+					format="json",
+				)
+				force_authenticate(request, user=self.request.user)
+
+				response = CitaDetailView.as_view()(request, pk=cita.pk)
+
+				self.assertEqual(response.status_code, 200, response.data)
+				cita.refresh_from_db()
+				self.assertEqual(
+					cita.tipo_motivo_cancelacion,
+					tipo_motivo,
+				)
+				self.assertIsNone(cita.motivo_cancelacion)
+
+	def test_patient_must_write_a_reason_when_selecting_other(self):
+		cita = Cita.objects.create(
+			usuario=self.usuario,
+			paciente=self.paciente,
+			medico=self.medico,
+			fecha_hora="2099-01-05T10:00:00Z",
+		)
+		request = APIRequestFactory().patch(
+			f"/api/citas/{cita.pk}/",
+			{
+				"estado": "CANCELADA",
+				"tipo_motivo_cancelacion": "OTRO",
+			},
+			format="json",
+		)
+		force_authenticate(request, user=self.request.user)
+
+		response = CitaDetailView.as_view()(request, pk=cita.pk)
+
+		self.assertEqual(response.status_code, 400)
+		self.assertIn("motivo_cancelacion", response.data)
+		cita.refresh_from_db()
+		self.assertEqual(cita.estado, "PROGRAMADA")
+
+	def test_patient_cannot_cancel_with_an_unknown_reason_type(self):
+		cita = Cita.objects.create(
+			usuario=self.usuario,
+			paciente=self.paciente,
+			medico=self.medico,
+			fecha_hora="2099-01-05T10:00:00Z",
+		)
+		request = APIRequestFactory().patch(
+			f"/api/citas/{cita.pk}/",
+			{
+				"estado": "CANCELADA",
+				"tipo_motivo_cancelacion": "OTRO_MOTIVO",
+			},
+			format="json",
+		)
+		force_authenticate(request, user=self.request.user)
+
+		response = CitaDetailView.as_view()(request, pk=cita.pk)
+
+		self.assertEqual(response.status_code, 400)
+		self.assertIn("tipo_motivo_cancelacion", response.data)
+		cita.refresh_from_db()
+		self.assertEqual(cita.estado, "PROGRAMADA")
 
 	def test_patient_can_cancel_appointment_exactly_48_hours_ahead(self):
 		now = datetime(2099, 1, 1, 10, tzinfo=datetime_timezone.utc)
@@ -400,6 +567,7 @@ class CitaPacienteScopeTests(TestCase):
 			{
 				"estado": "CANCELADA",
 				"motivo_cancelacion": "No puedo asistir.",
+				"tipo_motivo_cancelacion": "OTRO",
 			},
 			format="json",
 		)
@@ -430,6 +598,7 @@ class CitaPacienteScopeTests(TestCase):
 			{
 				"estado": "CANCELADA",
 				"motivo_cancelacion": "No puedo asistir.",
+				"tipo_motivo_cancelacion": "OTRO",
 			},
 			format="json",
 		)
@@ -442,6 +611,116 @@ class CitaPacienteScopeTests(TestCase):
 		self.assertIn("estado", response.data)
 		cita.refresh_from_db()
 		self.assertEqual(cita.estado, "PROGRAMADA")
+
+	def test_patient_cancellation_uses_configured_hours_at_exact_boundary(self):
+		now = datetime(2099, 1, 1, 10, tzinfo=datetime_timezone.utc)
+		configuracion = ConfiguracionSistema.objects.create()
+
+		for horas in (24, 48, 72):
+			with self.subTest(horas=horas):
+				configuracion.horas_cancelacion = horas
+				configuracion.save()
+				cita = Cita.objects.create(
+					usuario=self.usuario,
+					paciente=self.paciente,
+					medico=self.medico,
+					fecha_hora=now + timedelta(hours=horas),
+				)
+				request = APIRequestFactory().patch(
+					f"/api/citas/{cita.pk}/",
+					{
+						"estado": "CANCELADA",
+						"motivo_cancelacion": "No puedo asistir.",
+						"tipo_motivo_cancelacion": "OTRO",
+					},
+					format="json",
+				)
+				force_authenticate(request, user=self.request.user)
+
+				with patch(
+					"appointments.serializers.timezone.now",
+					return_value=now,
+				):
+					response = CitaDetailView.as_view()(
+						request,
+						pk=cita.pk,
+					)
+
+				self.assertEqual(response.status_code, 200, response.data)
+
+	def test_patient_cancellation_error_includes_configured_hours(self):
+		now = datetime(2099, 1, 1, 10, tzinfo=datetime_timezone.utc)
+		configuracion = ConfiguracionSistema.objects.create(
+			horas_cancelacion=72,
+		)
+		cita = Cita.objects.create(
+			usuario=self.usuario,
+			paciente=self.paciente,
+			medico=self.medico,
+			fecha_hora=now + timedelta(hours=72) - timedelta(seconds=1),
+		)
+		request = APIRequestFactory().patch(
+			f"/api/citas/{cita.pk}/",
+			{
+				"estado": "CANCELADA",
+				"motivo_cancelacion": "No puedo asistir.",
+				"tipo_motivo_cancelacion": "OTRO",
+			},
+			format="json",
+		)
+		force_authenticate(request, user=self.request.user)
+
+		with patch(
+			"appointments.serializers.timezone.now",
+			return_value=now,
+		):
+			response = CitaDetailView.as_view()(request, pk=cita.pk)
+
+		self.assertEqual(response.status_code, 400)
+		self.assertIn("72 horas", str(response.data["estado"]))
+		cita.refresh_from_db()
+		self.assertEqual(cita.estado, "PROGRAMADA")
+		self.assertEqual(configuracion.horas_cancelacion, 72)
+
+	def test_cancellation_uses_updated_configuration_immediately(self):
+		now = datetime(2099, 1, 1, 10, tzinfo=datetime_timezone.utc)
+		configuracion = ConfiguracionSistema.objects.create(
+			horas_cancelacion=72,
+		)
+		cita = Cita.objects.create(
+			usuario=self.usuario,
+			paciente=self.paciente,
+			medico=self.medico,
+			fecha_hora=now + timedelta(hours=60),
+		)
+
+		def cancelar_cita():
+			request = APIRequestFactory().patch(
+				f"/api/citas/{cita.pk}/",
+				{
+					"estado": "CANCELADA",
+					"motivo_cancelacion": "No puedo asistir.",
+					"tipo_motivo_cancelacion": "OTRO",
+				},
+				format="json",
+			)
+			force_authenticate(request, user=self.request.user)
+			return CitaDetailView.as_view()(request, pk=cita.pk)
+
+		with patch(
+			"appointments.serializers.timezone.now",
+			return_value=now,
+		):
+			response = cancelar_cita()
+			self.assertEqual(response.status_code, 400)
+
+			configuracion.horas_cancelacion = 48
+			configuracion.save()
+			response = cancelar_cita()
+
+		self.assertEqual(response.status_code, 200, response.data)
+		cita.refresh_from_db()
+		self.assertEqual(cita.estado, "CANCELADA")
 
 	def test_patient_cannot_cancel_without_a_reason(self):
 		cita = Cita.objects.create(
@@ -460,7 +739,7 @@ class CitaPacienteScopeTests(TestCase):
 		response = CitaDetailView.as_view()(request, pk=cita.pk)
 
 		self.assertEqual(response.status_code, 400)
-		self.assertIn("motivo_cancelacion", response.data)
+		self.assertIn("tipo_motivo_cancelacion", response.data)
 		cita.refresh_from_db()
 		self.assertEqual(cita.estado, "PROGRAMADA")
 		self.assertIsNone(cita.motivo_cancelacion)
@@ -477,6 +756,7 @@ class CitaPacienteScopeTests(TestCase):
 			{
 				"estado": "CANCELADA",
 				"motivo_cancelacion": "   ",
+				"tipo_motivo_cancelacion": "OTRO",
 			},
 			format="json",
 		)
@@ -499,6 +779,7 @@ class CitaPacienteScopeTests(TestCase):
 			{
 				"estado": "CANCELADA",
 				"motivo_cancelacion": "  No puedo asistir.  ",
+				"tipo_motivo_cancelacion": "OTRO",
 			},
 			format="json",
 		)
@@ -509,6 +790,7 @@ class CitaPacienteScopeTests(TestCase):
 		self.assertEqual(response.status_code, 200, response.data)
 		cita.refresh_from_db()
 		self.assertEqual(cita.motivo_cancelacion, "No puedo asistir.")
+		self.assertEqual(cita.tipo_motivo_cancelacion, "OTRO")
 
 	def test_cita_includes_patient_and_medico_names(self):
 		cita = Cita.objects.create(
@@ -545,7 +827,10 @@ class CitaPacienteScopeTests(TestCase):
 				{
 					"estado": estado,
 					**(
-						{"motivo_cancelacion": "No puedo asistir."}
+						{
+							"motivo_cancelacion": "No puedo asistir.",
+							"tipo_motivo_cancelacion": "OTRO",
+						}
 						if estado == "CANCELADA"
 						else {}
 					),
@@ -1610,19 +1895,19 @@ class ConfiguracionSistemaPermissionTests(TestCase):
 
 	def test_only_admin_can_update_configuration(self):
 		factory = APIRequestFactory()
-		request = factory.patch(
-			"/api/configuracion/",
-			{"semanas_agendamiento": 12},
-			format="json",
-		)
-		force_authenticate(
-			request,
-			user=self.authenticated_user(["AGENDADOR"]),
-		)
-
-		response = ConfiguracionSistemaView.as_view()(request)
-
-		self.assertEqual(response.status_code, 403)
+		for roles in (["AGENDADOR"], ["AUDITOR"]):
+			with self.subTest(roles=roles):
+				request = factory.patch(
+					"/api/configuracion/",
+					{"semanas_agendamiento": 12},
+					format="json",
+				)
+				force_authenticate(
+					request,
+					user=self.authenticated_user(roles),
+				)
+				response = ConfiguracionSistemaView.as_view()(request)
+				self.assertEqual(response.status_code, 403)
 
 		request = factory.patch(
 			"/api/configuracion/",
@@ -1639,6 +1924,72 @@ class ConfiguracionSistemaPermissionTests(TestCase):
 
 		self.assertEqual(response.status_code, 200)
 		self.assertEqual(self.configuracion.semanas_agendamiento, 12)
+
+	def test_configuration_remains_readable_when_autonomous_booking_is_disabled(self):
+		update_request = APIRequestFactory().patch(
+			"/api/configuracion/",
+			{
+				"activo": False,
+				"horas_cancelacion": 72,
+			},
+			format="json",
+		)
+		force_authenticate(
+			update_request,
+			user=self.authenticated_user(["ADMIN"]),
+		)
+
+		update_response = ConfiguracionSistemaView.as_view()(update_request)
+		self.assertEqual(update_response.status_code, 200)
+
+		read_request = APIRequestFactory().get("/api/configuracion/")
+		force_authenticate(
+			read_request,
+			user=self.authenticated_user(["ADMIN"]),
+		)
+
+		read_response = ConfiguracionSistemaView.as_view()(read_request)
+
+		self.assertEqual(read_response.status_code, 200)
+		self.assertEqual(read_response.data["horas_cancelacion"], 72)
+		self.assertFalse(read_response.data["activo"])
+
+	def test_cancellation_hours_default_to_48(self):
+		self.assertEqual(self.configuracion.horas_cancelacion, 48)
+
+	def test_admin_can_update_cancellation_hours(self):
+		request = APIRequestFactory().patch(
+			"/api/configuracion/",
+			{"horas_cancelacion": 72},
+			format="json",
+		)
+		force_authenticate(
+			request,
+			user=self.authenticated_user(["ADMIN"]),
+		)
+
+		response = ConfiguracionSistemaView.as_view()(request)
+		self.configuracion.refresh_from_db()
+
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(self.configuracion.horas_cancelacion, 72)
+
+	def test_cancellation_hours_reject_values_outside_supported_range(self):
+		for value in (0, 721):
+			request = APIRequestFactory().patch(
+				"/api/configuracion/",
+				{"horas_cancelacion": value},
+				format="json",
+			)
+			force_authenticate(
+				request,
+				user=self.authenticated_user(["ADMIN"]),
+			)
+
+			response = ConfiguracionSistemaView.as_view()(request)
+
+			self.assertEqual(response.status_code, 400)
+			self.assertIn("horas_cancelacion", response.data)
 
 
 class ReporteCitasPorMedicoTests(TestCase):
@@ -1793,6 +2144,22 @@ class ReporteCitasPorMedicoTests(TestCase):
 				for profesional in response.data["profesionales"]
 			],
 			[self.medico.pk],
+		)
+
+	def test_auditor_can_view_reports_for_all_professionals(self):
+		self.crear_cita(self.medico, "PROGRAMADA")
+		self.crear_cita(self.otro_medico, "ATENDIDA", mes=2, dia=20)
+
+		response = self.consultar_reporte(["AUDITOR"])
+
+		self.assertEqual(response.status_code, 200)
+		self.assertEqual(response.data["cantidad_total"], 2)
+		self.assertEqual(
+			{
+				profesional["medico_id"]
+				for profesional in response.data["profesionales"]
+			},
+			{self.medico.pk, self.otro_medico.pk},
 		)
 
 	def test_report_uses_bogota_year_boundaries(self):

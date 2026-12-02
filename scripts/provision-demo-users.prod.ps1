@@ -47,7 +47,8 @@ $demoUsers = @(
     @{ Username = "medico.prueba"; FirstName = "Medico"; LastName = "Prueba"; Email = "medico@piedrazul.local"; Role = "MEDICO" },
     @{ Username = "medico.carlos"; FirstName = "Carlos"; LastName = "Mora"; Email = "carlos@piedrazul.local"; Role = "MEDICO" },
     @{ Username = "paciente.prueba"; FirstName = "Paciente"; LastName = "Prueba"; Email = "paciente@piedrazul.local"; Role = "PACIENTE" },
-    @{ Username = "paciente.ana"; FirstName = "Ana"; LastName = "Torres"; Email = "ana@piedrazul.local"; Role = "PACIENTE" }
+    @{ Username = "paciente.ana"; FirstName = "Ana"; LastName = "Torres"; Email = "ana@piedrazul.local"; Role = "PACIENTE" },
+    @{ Username = "auditor.prueba"; FirstName = "Auditor"; LastName = "Prueba"; Email = "auditor@piedrazul.local"; Role = "AUDITOR" }
 )
 
 foreach ($demoUser in $demoUsers) {
@@ -97,8 +98,18 @@ foreach ($demoUser in $demoUsers) {
             temporary = $false
         } | ConvertTo-Json)
 
-    $role = Invoke-RestMethod -Headers $headers `
-        -Uri "$KeycloakUrl/admin/realms/$realm/roles/$($demoUser.Role)"
+    try {
+        $role = Invoke-RestMethod -Headers $headers `
+            -Uri "$KeycloakUrl/admin/realms/$realm/roles/$($demoUser.Role)"
+    }
+    catch {
+        if ([int]$_.Exception.Response.StatusCode -ne 404) { throw }
+        Invoke-RestMethod -Method Post -Headers $headers -ContentType "application/json" `
+            -Uri "$KeycloakUrl/admin/realms/$realm/roles" `
+            -Body (@{ name = $demoUser.Role } | ConvertTo-Json)
+        $role = Invoke-RestMethod -Headers $headers `
+            -Uri "$KeycloakUrl/admin/realms/$realm/roles/$($demoUser.Role)"
+    }
     $rolePayload = ConvertTo-Json -InputObject ([array]$role) -Depth 5
     Invoke-RestMethod -Method Post -Headers $headers `
         -Uri "$KeycloakUrl/admin/realms/$realm/users/$($user.id)/role-mappings/realm" `

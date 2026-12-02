@@ -74,6 +74,11 @@ ejecuta una vez cada script desde la raíz:
 
 Las cuentas de prueba usan la contraseña `Piedrazul123!`. Son únicamente para
 desarrollo local; no reutilices estas credenciales en otros entornos.
+El script local crea y asigna también el rol `AUDITOR` a `auditor.prueba`,
+incluso si el realm ya existía antes de agregar ese rol al archivo de importación.
+En producción, crea el rol en el realm existente desde la consola de Keycloak y
+asígnalo únicamente a las cuentas autorizadas; no se aprovisiona una cuenta
+demo de Auditor en ese entorno.
 
 ### Trabajo diario
 

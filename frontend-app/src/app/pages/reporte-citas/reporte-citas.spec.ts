@@ -128,6 +128,20 @@ describe('ReporteCitas', () => {
     expect(getReport).toHaveBeenCalledWith(component.currentYear, undefined);
   });
 
+  it('lets auditors filter the read-only report by professional', async () => {
+    roles = ['AUDITOR'];
+    getReport.mockClear();
+    fixture.destroy();
+    await createFixture();
+
+    expect(fixture.nativeElement.querySelector('#report-professional')).not.toBeNull();
+    expect(getReport).toHaveBeenCalledWith(component.currentYear, undefined);
+
+    component.onProfessionalChange('9');
+
+    expect(getReport).toHaveBeenLastCalledWith(component.currentYear, 9);
+  });
+
   it('requests again when changing year or selecting a professional', () => {
     component.onYearChange(component.currentYear - 1);
     component.onProfessionalChange('9');
